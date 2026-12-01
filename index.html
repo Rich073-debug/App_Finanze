@@ -1417,7 +1417,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '27 novembre 2026 (2)';
+const VERSIONE_PAGINA = '1 dicembre 2026';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1445,18 +1445,21 @@ function indietroAndroid(){
   return false;
 }
 // riquadro rosso in Oggi se l'app Android non sta leggendo i pagamenti
-let controlloLetturaT = null;
+let controlloLetturaT = null, fermaDa = 0;
+// Avviso solo se la lettura resta ferma per più di un minuto (all'apertura il telefono può metterci qualche secondo
+// a ricollegarla). Finché l'app è aperta ricontrolla ogni 15 secondi, così l'avviso sparisce appena riparte.
 function controllaAvvisoLettura(){
   const box = document.getElementById('avvisoLettura'); if(!box) return;
   if(!APP || typeof APP.diagnostica!=='function'){ box.innerHTML=''; return; }
   clearTimeout(controlloLetturaT);
-  // il servizio può metterci qualche secondo a ricollegarsi dopo l'apertura
-  const stato = ()=>{ try{ const d = JSON.parse(APP.diagnostica()); return {d, ok: d.permesso && d.collegato}; }catch(e){ return null; } };
-  controlloLetturaT = setTimeout(()=>{
-    const p1 = stato(); if(!p1) return;
-    if(p1.ok){ box.innerHTML=''; return; }
-    controlloLetturaT = setTimeout(()=>{ const p2 = stato(); if(p2) mostraAvvisoLettura(box, p2.d, p2.ok); }, 8000);
-  }, 4000);
+  let d; try{ d = JSON.parse(APP.diagnostica()); }catch(e){ return; }
+  const ok = d.permesso && d.collegato;
+  if(ok){ fermaDa = 0; box.innerHTML = ''; }
+  else {
+    if(!fermaDa) fermaDa = Date.now();
+    if(!d.permesso || Date.now()-fermaDa > 60000) mostraAvvisoLettura(box, d, ok);
+  }
+  if(!document.hidden) controlloLetturaT = setTimeout(controllaAvvisoLettura, ok ? 60000 : 15000);
 }
 function mostraAvvisoLettura(box, d, ok){
     box.innerHTML = ok ? '' : `<div class="card" style="border:1px solid var(--bad);margin-bottom:12px" onclick="${d.permesso?'controllaLettura()':'esternoFino=Date.now()+300000;APP.apriPermessoNotifiche()'}">
@@ -1500,6 +1503,7 @@ function controllaLettura(provaInviata){
   const f = d.fonti||{};
   const riga = (ok, titolo, sotto)=>`<div class="row"><div class="grow"><div class="t">${titolo}</div><div class="s">${sotto}</div></div><div class="amt ${ok?'ok':'bad'}">${ok?'✓':'✗'}</div></div>`;
   const provaOk = provaInviata && d.prova >= provaInviata;
+  if(d.permesso && d.collegato){ fermaDa = 0; const b = document.getElementById('avvisoLettura'); if(b) b.innerHTML = ''; }
   openSheet(`<h3>🔍 Controllo della lettura</h3>
     ${riga(d.permesso, 'Accesso alle notifiche', d.permesso ? 'Concesso' : 'Non concesso: attivalo per NotiPay')}
     ${riga(d.collegato, 'Servizio di lettura', d.collegato ? 'In ascolto' : (d.permesso ? 'Fermo: riapri l\'app tra qualche secondo; se resta fermo, controlla batteria e avvio automatico' : 'Si avvia quando dai l\'accesso'))}
