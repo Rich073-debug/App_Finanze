@@ -901,8 +901,21 @@ function sceltaAvanzo(scelta){
 /* Pagamento di una scadenza (dentista, bollo…): i soldi escono dagli accantonati, non dal budget.
    Se paghi più del messo da parte, la differenza conta come spesa di oggi; se paghi meno, quello che avanza torna nel budget.
    Anche la quota di questo mese per quella scadenza si libera e torna nel budget. */
-function pagaAnnuale(id, m){
+function pagaAnnuale(id, m, parziale){
   const a = S.annuali.find(x=>x.id===id); if(!a || !m) return;
+  if(parziale && !a.senzaData && round2(m.importo) < round2(a.importo)){
+    // acconto: usa gli accantonati per questa parte, il resto si paga più avanti (la scadenza resta)
+    const acc = round2(a.accantonato||0), pagato = round2(m.importo);
+    const coperto = round2(Math.min(pagato, acc)), extra = round2(pagato - coperto);
+    m.tipo = 'annuale'; m.rif = a.id; m.importo = coperto; m.desc = m.desc || a.nome;
+    if(extra > 0) S.movimenti.push({id:uid(), ts:m.ts+1, importo:extra, fonte:m.fonte, desc:(m.desc||a.nome)+' (oltre il messo da parte)', cat:m.cat||'Salute', tipo:'var'});
+    if(coperto === 0) S.movimenti = S.movimenti.filter(x=>x!==m);
+    a.accantonato = round2(acc - coperto); a.importo = round2(a.importo - pagato);
+    a.ultimoPagamento = {ts:m.ts, importo:pagato, parziale:true};
+    save(); render();
+    toast(`✓ Acconto ${a.nome}: ${fmt(coperto)} dagli accantonati`+(extra>0?` · ${fmt(extra)} dal budget`:'')+` · restano da pagare ${fmt(a.importo)}`);
+    return;
+  }
   const acc = round2(a.accantonato||0), pagato = round2(m.importo);
   const coperto = round2(Math.min(pagato, acc)), extra = round2(pagato - coperto);
   const avanzo = a.senzaData ? 0 : round2(acc - coperto); // la riserva imprevisti tiene quello che resta
@@ -924,7 +937,8 @@ function segnaAnnualePagata(id){
   openSheet(`<h3>✓ ${esc(a.nome)} pagata</h3>
     <p class="muted">Messi da parte: ${fmt(a.accantonato||0)}. Se paghi di più, la differenza conta come spesa di oggi; se paghi di meno, il resto torna nel budget.</p>
     <label>Quanto hai pagato (€)</label><input class="amount-input" id="pagImp" type="text" inputmode="decimal" value="${String(a.importo).replace('.',',')}">
-    <button class="btn" style="width:100%;margin-top:12px" onclick="const v=numeroIt(document.getElementById('pagImp').value.replace('€','')); if(isNaN(v)||v<0){toast('Importo non valido');return;} const m={id:uid(),ts:Date.now(),importo:round2(v),fonte:'manuale',desc:'${esc(a.nome).replace(/'/g,"\\'")}',cat:'Salute',tipo:'annuale'}; S.movimenti.push(m); closeSheet(); pagaAnnuale('${a.id}', m)">Conferma</button>`);
+    ${a.senzaData?'':`<label style="display:flex;align-items:center;gap:10px;color:var(--text)"><input type="checkbox" id="pParz" style="width:auto"> È un acconto: il resto lo pago più avanti</label>`}
+    <button class="btn" style="width:100%;margin-top:12px" onclick="const v=numeroIt(document.getElementById('pagImp').value.replace('€','')); if(isNaN(v)||v<0){toast('Importo non valido');return;} const m={id:uid(),ts:Date.now(),importo:round2(v),fonte:'manuale',desc:'${esc(a.nome).replace(/'/g,"\\'")}',cat:'Salute',tipo:'annuale'}; S.movimenti.push(m); const pz=!!document.getElementById('pParz')?.checked; closeSheet(); pagaAnnuale('${a.id}', m, pz)">Conferma</button>`);
 }
 // una spesa appena arrivata potrebbe essere il pagamento di una scadenza vicina: chiediamolo
 function scadenzaCandidata(m){
@@ -939,7 +953,8 @@ function chiediSeScadenza(mid, aid){
   const m = S.movimenti.find(x=>x.id===mid), a = S.annuali.find(x=>x.id===aid); if(!m || !a) return;
   openSheet(`<h3>È il pagamento di ${esc(a.nome)}?</h3>
     <p class="muted">${esc(m.desc||'Spesa')} · ${fmt(m.importo)}. Per ${esc(a.nome)} hai messo da parte ${fmt(a.accantonato)}.</p>
-    <button class="btn" style="width:100%;margin-top:6px" onclick="closeSheet();pagaAnnuale('${a.id}', S.movimenti.find(x=>x.id==='${m.id}'))">Sì, usa i soldi messi da parte</button>
+    <label style="display:flex;align-items:center;gap:10px;color:var(--text)"><input type="checkbox" id="pParz" style="width:auto"> È un acconto: il resto lo pago più avanti</label>
+    <button class="btn" style="width:100%;margin-top:6px" onclick="const pz=document.getElementById('pParz').checked;closeSheet();pagaAnnuale('${a.id}', S.movimenti.find(x=>x.id==='${m.id}'), pz)">Sì, usa i soldi messi da parte</button>
     <button class="btn sec" style="width:100%;margin-top:8px" onclick="closeSheet()">No, è una spesa normale</button>`);
 }
 
@@ -1417,7 +1432,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '1 dicembre 2026';
+const VERSIONE_PAGINA = '1 dicembre 2026 (2)';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1885,7 +1900,8 @@ function editMov(id){
       <option value="fissa" ${m.tipo==='fissa'?'selected':''}>Spesa fissa (già considerata)</option>
       <option value="annuale" ${m.tipo==='annuale'?'selected':''}>Scadenza annuale (già accantonata)</option>
       <option value="giro" ${m.tipo==='giro'?'selected':''}>Esclusa (giroconto, risparmio…)</option></select>
-    ${S.annuali.length && m.tipo!=='annuale' ? `<div id="eRifBox" style="display:none"><label>Quale scadenza?</label><select id="eRif">${S.annuali.map(a=>`<option value="${a.id}">${esc(a.nome)} · messi da parte ${fmt(a.accantonato||0)}</option>`).join('')}</select></div>` : ''}
+    ${S.annuali.length && m.tipo!=='annuale' ? `<div id="eRifBox" style="display:none"><label>Quale scadenza?</label><select id="eRif">${S.annuali.map(a=>`<option value="${a.id}">${esc(a.nome)} · messi da parte ${fmt(a.accantonato||0)}</option>`).join('')}</select>
+      <label style="display:flex;align-items:center;gap:10px;color:var(--text)"><input type="checkbox" id="eParz" style="width:auto"> È un acconto: il resto lo pago più avanti</label></div>` : ''}
     <label>Categoria</label><div class="chips" id="aCats">${categorie().map(k=>`<button class="chip ${k===addCat?'on':''}" data-c="${k}">${k}</button>`).join('')}</div>
     <div class="grid2" style="margin-top:18px"><button class="btn danger" onclick="eliminaMovimento('${id}');closeSheet()">Elimina</button><button class="btn" onclick="salvaMov('${id}')">Salva</button></div>`);
   wireChips();
@@ -1900,7 +1916,7 @@ function salvaMov(id){
   const nuovoTipo = document.getElementById('eTipo').value;
   if(addCat !== m.cat){ m.cat = addCat; impara(m.desc, addCat); }
   const rif = document.getElementById('eRif')?.value;
-  if(nuovoTipo==='annuale' && m.tipo!=='annuale' && rif){ closeSheet(); pagaAnnuale(rif, m); return; }
+  if(nuovoTipo==='annuale' && m.tipo!=='annuale' && rif){ const pz = !!document.getElementById('eParz')?.checked; closeSheet(); pagaAnnuale(rif, m, pz); return; }
   m.tipo = nuovoTipo;
   save(); closeSheet(); render();
 }
