@@ -1310,6 +1310,17 @@ function creaReport(p){
     ...nomiCat.map(k=>{ const x = cat[k]||{tot:0,n:0}, xp = catPrec[k]; return [k, EUR(x.tot), PERC(speso? x.tot/speso : 0), x.n, EUR(x.n? x.tot/x.n : 0), ...(prec?[EUR(xp?.tot||0), EURD(x.tot-(xp?.tot||0))]:[]), sbarra(speso? x.tot/speso : 0)]; }),
     [B('Totale'), EURB(speso), PERC(speso?1:0), varie.length, EUR(varie.length? speso/varie.length:0), ...(prec?[EURB(spesoPrec), EURD(speso-spesoPrec)]:[])]];
 
+  // ---- foglio dettaglio: ogni categoria con le sue spese, una per riga, e il subtotale
+  const fDett = [[{v:'Le singole spese, categoria per categoria', s:5}], []];
+  nomiCat.filter(k=>cat[k]).forEach(k=>{
+    const sp = varie.filter(m=>(m.cat||CAT_NUOVA)===k).sort((a,b)=>a.ts-b.ts);
+    fDett.push([{v:k, s:5}, '', '', {v:`${sp.length} spese · ${speso?Math.round(cat[k].tot/speso*100):0}% del totale`, s:7}]);
+    fDett.push([H('Data'), H('Ora'), H('Descrizione'), H('Fonte'), H('Importo')]);
+    sp.forEach(m=>fDett.push([new Date(m.ts), fTime(m.ts), m.desc||'Spesa', ({wallet:'Google Wallet', carta:'Carta', contanti:'Contanti', bonifico:'Banca', manuale:'A mano', banca:'Banca', paypal:'PayPal', sms:'SMS'})[m.fonte]||m.fonte||'', EUR(m.importo)]));
+    fDett.push(['', '', B('Totale '+k), '', EURB(cat[k].tot)]);
+    fDett.push([]);
+  });
+
   // ---- foglio giorni
   const fGiorni = [[H('Data'), H('Giorno'), H('Speso'), H('Budget medio'), H('Differenza'), H('Margine accumulato')],
     ...perGiorno.map(g=>[g.d, GIORNI_SETT[g.d.getDay()], EUR(g.s), EUR(budgetMedio), EURD(g.s - budgetMedio), EUR(g.cum)])];
@@ -1339,6 +1350,7 @@ function creaReport(p){
     {nome:'Riepilogo', righe:riep, larghezze:[34,16,26,14]},
     {nome:'Per l\'IA', righe:[[{v:'Da incollare nella chat con l\'IA (insieme a questo file)', s:5}], [], ...testoPerIA(p).split('\n').map(r=>[r])], larghezze:[140]},
     {nome:'Categorie', righe:fCat, larghezze:[20,13,13,10,18,...(prec?[17,13]:[]),28], blocca:3},
+    {nome:'Spese per categoria', righe:fDett, larghezze:[12,7,36,15,12]},
     {nome:'Giorno per giorno', righe:fGiorni, larghezze:[12,9,12,14,13,19], blocca:1},
     {nome:'Negozi e spese alte', righe:fTop, larghezze:[30,40,16,12]},
     {nome:'Movimenti', righe:fMov, larghezze:[12,7,36,15,20,15,12], blocca:1, filtro: mov.length ? `A1:G${mov.length+1}` : null},
@@ -1432,7 +1444,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '1 dicembre 2026 (2)';
+const VERSIONE_PAGINA = '2 dicembre 2026';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1547,6 +1559,7 @@ function chiediPermessoNotifiche(){
    INTERFACCIA
    ===================================================================== */
 let vista='oggi', filtroMov='periodo';
+let filtroCat = null;
 const TITOLI = {oggi:'Oggi', mov:'Movimenti', conti:'Conti', fisse:'Fisse e scadenze', imp:'Impostazioni', diag:'Diagnostica'};
 /* ---------- fondo di emergenza: quanti mesi di spese essenziali sei coperto ---------- */
 const CAT_ESSENZIALI = ['Spesa','Carburante','Auto e trasporti','Bollette e servizi','Salute','Casa'];
@@ -1812,10 +1825,12 @@ function render(){
   let lista = [...S.movimenti].sort((a,b)=>b.ts-a.ts);
   if(filtroMov==='periodo') lista = lista.filter(m=>inPeriodo(m.ts));
   const perCat = {};
+  const listaTutta = lista;
   lista.filter(m=>m.tipo==='var').forEach(m=>perCat[m.cat]=(perCat[m.cat]||0)+m.importo);
   const totVar = Object.values(perCat).reduce((s,x)=>s+x,0);
-  document.getElementById('movRiepilogo').innerHTML = `<h2>Spese giornaliere per categoria</h2>` + (totVar ? Object.entries(perCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
-    `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(k)}</span><b>${fmt(v)}</b></div><div class="bar" style="margin:5px 0 0;height:6px"><div style="width:${v/totVar*100}%"></div></div></div>`).join('') : '<div class="empty">Ancora nessuna spesa</div>');
+  if(filtroCat) lista = lista.filter(m=>m.tipo==='var' && (m.cat||CAT_NUOVA)===filtroCat);
+  document.getElementById('movRiepilogo').innerHTML = `<div class="card-h"><h2>Spese per categoria</h2>${filtroCat?`<button class="link" onclick="filtroCat=null;render()">Mostra tutte ✕</button>`:''}</div><p class="muted" style="margin:0 0 4px;font-size:13px">Tocca una categoria per vedere le singole spese.</p>` + (totVar ? Object.entries(perCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
+    `<div style="margin:8px 0;cursor:pointer;${filtroCat&&filtroCat!==k?'opacity:.45':''}" onclick="filtroCat = filtroCat===this.dataset.c ? null : this.dataset.c; render(); document.getElementById('movList').scrollIntoView({behavior:'smooth'})" data-c="${esc(k)}"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(k)} <span class="muted">· ${listaTutta.filter(m=>m.tipo==='var'&&m.cat===k).length}</span></span><b>${fmt(v)}</b></div><div class="bar" style="margin:5px 0 0;height:6px"><div style="width:${v/totVar*100}%"></div></div></div>`).join('') : '<div class="empty">Ancora nessuna spesa</div>');
   let html='', giorno='';
   lista.forEach(m=>{
     const g = dayStart(m.ts).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
