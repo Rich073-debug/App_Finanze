@@ -86,6 +86,20 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
 .seg button.on{background:var(--card);color:var(--text);font-weight:600}
 .card-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px}
 .card-h h2{margin:0}
+.w-nascosto{display:none !important}
+body.w-edit .w-nascosto{display:block !important;opacity:.38}
+body.w-edit .actions.w-nascosto{display:grid !important}
+body.w-edit [data-w]{position:relative;outline:2px dashed var(--line);outline-offset:3px;animation:wiggle .35s ease-in-out infinite alternate}
+body.w-edit [data-w].w-drag{animation:none;opacity:.92;transform:scale(1.02);box-shadow:0 12px 30px #0008;z-index:5}
+body.w-edit [data-w] > *:not(.w-tool){pointer-events:none}
+@keyframes wiggle{from{transform:rotate(-.25deg)}to{transform:rotate(.25deg)}}
+.w-tool{position:absolute;top:-12px;right:8px;display:flex;gap:6px;z-index:6}
+.w-tool button{height:34px;min-width:34px;padding:0 10px;border-radius:17px;background:var(--card2);border:1px solid var(--line);color:var(--text);font-size:15px;font-weight:700}
+.w-tool .w-h{touch-action:none;cursor:grab;background:var(--accent);color:var(--on-accent);border:0}
+#wBar{position:sticky;top:0;z-index:20;display:none;align-items:center;justify-content:space-between;gap:10px;background:var(--card2);border:1px solid var(--accent);border-radius:14px;padding:10px 12px;margin-bottom:14px}
+body.w-edit #wBar{display:flex}
+.w-pers{display:block;margin:6px auto 18px;background:none;color:var(--muted);font-size:13.5px}
+body.w-edit .w-pers{display:none}
 .info{width:26px;height:26px;border-radius:50%;background:var(--card2);color:var(--muted);font-size:14px;font-weight:700;font-family:Georgia,serif;font-style:italic;flex-shrink:0}
 .link{background:none;color:var(--accent);font-size:14px;font-weight:600;padding:2px 0}
 .ico{width:36px;height:36px;border-radius:11px;background:var(--card2);display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0}
@@ -104,6 +118,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
 
 <main>
 <!-- ============ OGGI ============ -->
+<div id="wBar"><div><b>Personalizza</b><div class="s muted" style="font-size:12.5px">Trascina ⠿ per spostare · 👁 per nascondere</div></div><div style="display:flex;gap:8px"><button class="btn sec small" onclick="ripristinaLayout()">Ripristina</button><button class="btn small" onclick="fineModifica()">Fine</button></div></div>
 <section class="view on" id="v-oggi">
   <div id="avvisoLettura"></div>
   <div id="avvisoVersione"></div>
@@ -145,6 +160,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
     <div class="card-h"><h2>Ultimi movimenti</h2><button class="link" onclick="vai('mov')">Tutti ›</button></div>
     <div id="ultimi"></div>
   </div>
+  <button class="w-pers" onclick="iniziaModifica()">✏️ Personalizza questa schermata</button>
 </section>
 
 <!-- ============ CONTI ============ -->
@@ -170,6 +186,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
     <h2 id="bustaTitolo">Prepagata / PayPal</h2>
     <div id="bustaBody"></div>
   </div>
+  <button class="w-pers" onclick="iniziaModifica()">✏️ Personalizza questa schermata</button>
 </section>
 
 <!-- ============ MOVIMENTI ============ -->
@@ -186,6 +203,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
     <p class="muted" style="margin-top:0">Un file Excel per ogni ciclo, da uno stipendio all'altro.</p>
     <div id="reportList"></div>
   </div>
+  <button class="w-pers" onclick="iniziaModifica()">✏️ Personalizza questa schermata</button>
 </section>
 
 <!-- ============ FISSE ============ -->
@@ -213,6 +231,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
     <div id="entrateList"></div>
     <button class="btn sec small" style="margin-top:10px" onclick="editEntrata()">＋ Aggiungi entrata</button>
   </div>
+  <button class="w-pers" onclick="iniziaModifica()">✏️ Personalizza questa schermata</button>
 </section>
 
 <!-- ============ IMPOSTAZIONI ============ -->
@@ -1445,7 +1464,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '9 dicembre 2026';
+const VERSIONE_PAGINA = '9 dicembre 2026 (2)';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1562,6 +1581,84 @@ function chiediPermessoNotifiche(){
 let vista='oggi', filtroMov='periodo';
 let filtroCat = null;
 const TITOLI = {oggi:'Oggi', mov:'Movimenti', conti:'Conti', fisse:'Fisse e scadenze', imp:'Impostazioni', diag:'Diagnostica'};
+/* ---------- riquadri come widget: nascondi e sposta (salvato in S.layout) ---------- */
+const VISTE_W = ['oggi','mov','conti','fisse'];
+let inModifica = false;
+function chiaveW(el){
+  if(el.id) return el.id;
+  if(el.classList.contains('hero')) return 'hero';
+  if(el.classList.contains('actions')) return 'azioni';
+  const conId = el.querySelector('[id]'); if(conId) return 'w_'+conId.id;
+  const h = el.querySelector('h2'); return 'w_'+(h ? h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_') : Math.random().toString(36).slice(2));
+}
+function initWidget(){
+  VISTE_W.forEach(v=>{
+    const sec = document.getElementById('v-'+v);
+    [...sec.children].filter(el=>el.matches('.card, .actions') ).forEach((el,i)=>{ el.dataset.w = chiaveW(el); el.dataset.wi = i; });
+    applicaLayout(v);
+  });
+  // tieni premuto un riquadro per entrare in modifica
+  let t = null;
+  document.addEventListener('touchstart', e=>{ const w = e.target.closest('[data-w]'); if(!w || inModifica) return; t = setTimeout(()=>{ t=null; iniziaModifica(); if(navigator.vibrate) navigator.vibrate(30); }, 650); }, {passive:true});
+  ['touchend','touchmove','touchcancel'].forEach(n=>document.addEventListener(n, ()=>{ if(t){ clearTimeout(t); t=null; } }, {passive:true}));
+}
+function widgetsDi(v){ return [...document.getElementById('v-'+v).querySelectorAll(':scope > [data-w]')]; }
+function applicaLayout(v){
+  const sec = document.getElementById('v-'+v), L = (S.layout||{})[v] || {};
+  const ws = widgetsDi(v), ordine = L.ordine || [];
+  const pos = el => { const i = ordine.indexOf(el.dataset.w); return i>=0 ? i : ordine.length + +el.dataset.wi; };
+  const fine = sec.querySelector(':scope > .w-pers');
+  [...ws].sort((a,b)=>pos(a)-pos(b)).forEach(el=>sec.insertBefore(el, fine));
+  ws.forEach(el=>el.classList.toggle('w-nascosto', (L.nascosti||[]).includes(el.dataset.w)));
+}
+function salvaLayout(v){
+  S.layout = S.layout || {};
+  const ws = widgetsDi(v);
+  S.layout[v] = { ordine: ws.map(el=>el.dataset.w), nascosti: ws.filter(el=>el.classList.contains('w-nascosto')).map(el=>el.dataset.w) };
+  save();
+}
+function iniziaModifica(){
+  if(!VISTE_W.includes(vista)) return;
+  inModifica = true; document.body.classList.add('w-edit');
+  widgetsDi(vista).forEach(el=>{
+    const tool = document.createElement('div'); tool.className = 'w-tool';
+    tool.innerHTML = `<button class="w-occhio" title="Mostra / nascondi">${el.classList.contains('w-nascosto')?'🚫':'👁'}</button><button class="w-h" title="Trascina">⠿</button>`;
+    tool.querySelector('.w-occhio').onclick = ev=>{ ev.stopPropagation(); el.classList.toggle('w-nascosto'); ev.currentTarget.textContent = el.classList.contains('w-nascosto')?'🚫':'👁'; salvaLayout(vista); };
+    tool.querySelector('.w-h').addEventListener('pointerdown', ev=>trascina(ev, el));
+    el.appendChild(tool);
+  });
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+function fineModifica(){
+  inModifica = false; document.body.classList.remove('w-edit');
+  document.querySelectorAll('.w-tool').forEach(x=>x.remove());
+  render();
+}
+function ripristinaLayout(){
+  if(S.layout) delete S.layout[vista]; save();
+  widgetsDi(vista).forEach(el=>el.classList.remove('w-nascosto'));
+  applicaLayout(vista);
+  document.querySelectorAll('.w-occhio').forEach(b=>b.textContent='👁');
+  toast('Schermata riportata com\'era');
+}
+function trascina(ev, el){
+  ev.preventDefault(); ev.stopPropagation();
+  const sec = el.parentElement, fine = sec.querySelector(':scope > .w-pers');
+  el.classList.add('w-drag');
+  let scroll = null;
+  const muovi = e=>{
+    const y = e.clientY;
+    clearInterval(scroll);
+    if(y < 90) scroll = setInterval(()=>window.scrollBy(0,-12), 16);
+    else if(y > innerHeight-110) scroll = setInterval(()=>window.scrollBy(0,12), 16);
+    const altri = widgetsDi(vista).filter(x=>x!==el && x.offsetParent);
+    const dopo = altri.find(x=>{ const r = x.getBoundingClientRect(); return y < r.top + r.height/2; });
+    sec.insertBefore(el, dopo || fine);
+  };
+  const fineDrag = ()=>{ clearInterval(scroll); el.classList.remove('w-drag'); removeEventListener('pointermove', muovi); removeEventListener('pointerup', fineDrag); removeEventListener('pointercancel', fineDrag); salvaLayout(vista); };
+  addEventListener('pointermove', muovi); addEventListener('pointerup', fineDrag); addEventListener('pointercancel', fineDrag);
+}
+
 /* ---------- fondo di emergenza: quanti mesi di spese essenziali sei coperto ---------- */
 const CAT_ESSENZIALI = ['Spesa','Carburante','Auto e trasporti','Bollette e servizi','Salute','Casa'];
 function speseEssenziali(){
@@ -1713,6 +1810,7 @@ function infoConto(){
     <button class="btn sec" style="width:100%;margin-top:6px" onclick="closeSheet()">Chiudi</button>`);
 }
 function vai(v){
+  if(inModifica){ inModifica = false; document.body.classList.remove('w-edit'); document.querySelectorAll('.w-tool').forEach(x=>x.remove()); }
   vista = v;
   const tab = v==='diag' ? 'imp' : v;
   document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on', x.dataset.v===tab));
@@ -1720,12 +1818,7 @@ function vai(v){
   window.scrollTo(0,0); render();
 }
 const fDM = d => String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');
-document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
-  vista=b.dataset.v;
-  document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b));
-  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on', v.id==='v-'+vista));
-  window.scrollTo(0,0); render();
-});
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>vai(b.dataset.v));
 document.querySelectorAll('#segMov button').forEach(b=>b.onclick=()=>{
   filtroMov=b.dataset.f; document.querySelectorAll('#segMov button').forEach(x=>x.classList.toggle('on',x===b)); render();
 });
@@ -1751,6 +1844,7 @@ function riconciliaSpostati(){
   if(cambiato) save();
 }
 function render(){
+  if(inModifica) return;
   riconciliaSpostati();
   const c = calcola();
   document.getElementById('hTitle').textContent = TITOLI[vista];
@@ -2513,6 +2607,7 @@ function disattivaBlocco(){
 
 /* ---------------- avvio ---------------- */
 blocca();
+initWidget();
 render();
 renderSicurezza();
 gestisciURL();
