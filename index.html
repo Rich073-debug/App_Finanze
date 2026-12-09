@@ -87,6 +87,14 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
 .card-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px}
 .card-h h2{margin:0}
 .w-nascosto{display:none !important}
+/* riquadri apribili: tocca il titolo per chiudere / aprire */
+[data-w] > h2:first-child, [data-w] > .card-h:first-child > h2{cursor:pointer;-webkit-user-select:none;user-select:none}
+[data-w] > h2:first-child{display:flex;justify-content:space-between;align-items:center}
+[data-w] > h2:first-child::after, [data-w] > .card-h:first-child > h2::after{content:'▼';font-size:11px;color:var(--muted);margin-left:10px;transition:transform .2s;display:inline-block}
+[data-w].w-chiuso > h2:first-child::after, [data-w].w-chiuso > .card-h:first-child > h2::after{transform:rotate(-90deg)}
+[data-w] > .card-h:first-child > h2{flex:1;display:flex;align-items:center}
+[data-w].w-chiuso > *:not(:first-child):not(.w-tool){display:none !important}
+[data-w].w-chiuso > h2:first-child, [data-w].w-chiuso > .card-h:first-child{margin-bottom:0}
 body.w-edit .w-nascosto{display:block !important;opacity:.38}
 body.w-edit .actions.w-nascosto{display:grid !important}
 body.w-edit [data-w]{position:relative;outline:2px dashed var(--line);outline-offset:3px;animation:wiggle .35s ease-in-out infinite alternate}
@@ -1464,7 +1472,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '9 dicembre 2026 (2)';
+const VERSIONE_PAGINA = '9 dicembre 2026 (3)';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1610,11 +1618,25 @@ function applicaLayout(v){
   const fine = sec.querySelector(':scope > .w-pers');
   [...ws].sort((a,b)=>pos(a)-pos(b)).forEach(el=>sec.insertBefore(el, fine));
   ws.forEach(el=>el.classList.toggle('w-nascosto', (L.nascosti||[]).includes(el.dataset.w)));
+  ws.forEach(el=>el.classList.toggle('w-chiuso', (L.chiusi||[]).includes(el.dataset.w)));
 }
+// tocca il titolo di un riquadro per chiuderlo o aprirlo (resta così anche alla prossima apertura)
+document.addEventListener('click', e=>{
+  if(inModifica) return;
+  const t = e.target.closest('[data-w] > h2:first-child, [data-w] > .card-h:first-child > h2');
+  if(!t) return;
+  const w = t.closest('[data-w]'); if(!w) return;
+  e.stopPropagation(); e.preventDefault();
+  w.classList.toggle('w-chiuso');
+  const v = w.closest('.view').id.slice(2);
+  S.layout = S.layout || {}; const L = S.layout[v] = S.layout[v] || {};
+  L.chiusi = widgetsDi(v).filter(x=>x.classList.contains('w-chiuso')).map(x=>x.dataset.w);
+  save();
+}, true);
 function salvaLayout(v){
   S.layout = S.layout || {};
   const ws = widgetsDi(v);
-  S.layout[v] = { ordine: ws.map(el=>el.dataset.w), nascosti: ws.filter(el=>el.classList.contains('w-nascosto')).map(el=>el.dataset.w) };
+  S.layout[v] = { ordine: ws.map(el=>el.dataset.w), nascosti: ws.filter(el=>el.classList.contains('w-nascosto')).map(el=>el.dataset.w), chiusi: ws.filter(el=>el.classList.contains('w-chiuso')).map(el=>el.dataset.w) };
   save();
 }
 function iniziaModifica(){
@@ -1636,7 +1658,7 @@ function fineModifica(){
 }
 function ripristinaLayout(){
   if(S.layout) delete S.layout[vista]; save();
-  widgetsDi(vista).forEach(el=>el.classList.remove('w-nascosto'));
+  widgetsDi(vista).forEach(el=>el.classList.remove('w-nascosto','w-chiuso'));
   applicaLayout(vista);
   document.querySelectorAll('.w-occhio').forEach(b=>b.textContent='👁');
   toast('Schermata riportata com\'era');
