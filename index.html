@@ -178,6 +178,7 @@ code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:12.5px;
     <button class="on" data-f="periodo">Questo periodo</button>
     <button data-f="tutti">Tutti</button>
   </div>
+  <div class="card" id="movEntrate"></div>
   <div class="card" id="movRiepilogo"></div>
   <div class="card"><div id="movList"></div></div>
   <div class="card">
@@ -1444,7 +1445,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '2 dicembre 2026';
+const VERSIONE_PAGINA = '9 dicembre 2026';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1831,6 +1832,18 @@ function render(){
   if(filtroCat) lista = lista.filter(m=>m.tipo==='var' && (m.cat||CAT_NUOVA)===filtroCat);
   document.getElementById('movRiepilogo').innerHTML = `<div class="card-h"><h2>Spese per categoria</h2>${filtroCat?`<button class="link" onclick="filtroCat=null;render()">Mostra tutte ✕</button>`:''}</div><p class="muted" style="margin:0 0 4px;font-size:13px">Tocca una categoria per vedere le singole spese.</p>` + (totVar ? Object.entries(perCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
     `<div style="margin:8px 0;cursor:pointer;${filtroCat&&filtroCat!==k?'opacity:.45':''}" onclick="filtroCat = filtroCat===this.dataset.c ? null : this.dataset.c; render(); document.getElementById('movList').scrollIntoView({behavior:'smooth'})" data-c="${esc(k)}"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(k)} <span class="muted">· ${listaTutta.filter(m=>m.tipo==='var'&&m.cat===k).length}</span></span><b>${fmt(v)}</b></div><div class="bar" style="margin:5px 0 0;height:6px"><div style="width:${v/totVar*100}%"></div></div></div>`).join('') : '<div class="empty">Ancora nessuna spesa</div>');
+  // entrate (stipendio a inizio ciclo ed entrate extra) mostrate in verde tra i movimenti
+  const periodiNoti = [{inizio:S.periodo.inizio, stipendio:S.periodo.stipendio||c.stip}, ...(filtroMov==='periodo' ? [] : (S.storicoPeriodi||[]))];
+  const entrateLista = filtroCat ? [] : [
+    ...periodiNoti.filter(p=>p.inizio && p.stipendio).map(p=>({entrata:true, ts:parseDate(p.inizio).getTime(), importo:p.stipendio, desc:'Stipendio', s:'Inizio ciclo'})),
+    ...S.entrate.filter(e=>filtroMov!=='periodo' || inPeriodo(parseDate(e.data).getTime()+1)).map(e=>({entrata:true, ts:parseDate(e.data).getTime()+1, importo:e.importo, desc:e.nota||'Entrata extra', s:'Entrata extra'}))
+  ];
+  lista = [...lista, ...entrateLista].sort((a,b)=>b.ts-a.ts);
+  const ent = [{t:'Stipendio', d:fDM(c.inizio), v:c.stip}, ...S.entrate.filter(e=>inPeriodo(parseDate(e.data).getTime()+1)).map(e=>({t:e.nota||'Entrata extra', d:fDM(parseDate(e.data)), v:e.importo}))];
+  const totEnt = ent.reduce((t,x)=>t+(+x.v||0),0);
+  document.getElementById('movEntrate').innerHTML = `<div class="card-h"><h2>Entrate di questo ciclo</h2></div>`
+    + ent.map(x=>`<div class="row ic"><div class="ico">💶</div><div class="grow"><div class="t">${esc(x.t)}</div><div class="s">${x.d}</div></div><div class="amt lime">+${fmt(x.v)}</div></div>`).join('')
+    + (ent.length>1 ? `<div class="totale"><b>Totale entrate</b><div class="v lime">+${fmt(totEnt)}</div></div>` : '');
   let html='', giorno='';
   lista.forEach(m=>{
     const g = dayStart(m.ts).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'});
@@ -1838,7 +1851,9 @@ function render(){
       const totG = lista.filter(x=>x.tipo==='var' && dayStart(x.ts).getTime()===dayStart(m.ts).getTime()).reduce((s,x)=>s+x.importo,0);
       html += `<div style="display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin:${giorno?16:0}px 0 2px;text-transform:capitalize"><span>${g}</span><span>${fmt(totG)}</span></div>`; giorno=g;
     }
-    html += rigaMov(m);
+    html += m.entrata
+      ? `<div class="row ic"><div class="ico">💶</div><div class="grow"><div class="t">${esc(m.desc)}</div><div class="s">${m.s}</div></div><div class="amt lime">+${fmt(m.importo)}</div></div>`
+      : rigaMov(m);
   });
   document.getElementById('movList').innerHTML = html || '<div class="empty">Nessun movimento</div>';
 
