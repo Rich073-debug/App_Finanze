@@ -205,7 +205,7 @@ body.w-edit .w-pers{display:none}
   </div>
   <div class="card" id="movEntrate"></div>
   <div class="card" id="movRiepilogo"></div>
-  <div class="card"><div id="movList"></div></div>
+  <div class="card"><div class="card-h"><h2>Elenco movimenti</h2></div><div id="movList"></div></div>
   <div class="card">
     <div class="card-h"><h2>Report dei cicli</h2></div>
     <p class="muted" style="margin-top:0">Un file Excel per ogni ciclo, da uno stipendio all'altro.</p>
@@ -1472,7 +1472,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '9 dicembre 2026 (3)';
+const VERSIONE_PAGINA = '9 dicembre 2026 (4)';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
