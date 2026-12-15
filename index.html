@@ -354,10 +354,11 @@ body.w-edit .w-pers{display:none}
 const KEY = 'finanze_v1';
 // categorie precise, così il report mostra davvero dove vanno i soldi
 const CAT_NUOVA = 'Da classificare';
-const CATEGORIE_BASE = [CAT_NUOVA,'Spesa','Bar e caffè','Ristorante','Carburante','Auto e trasporti','Casa','Bollette e servizi','Salute','Cura personale','Abbigliamento','Tecnologia e online','Svago','Regali','Tabacchi','Animali','Altro'];
+const CATEGORIE_BASE = [CAT_NUOVA,'Spesa','Bar e caffè','Ristorante','Carburante','Auto e trasporti','Casa','Bollette e servizi','Salute','Cura personale','Abbigliamento','Tecnologia e online','Svago','Regali','Tabacchi','Animali','Prelievi contanti','Altro'];
 const CAT_PROTETTE = [CAT_NUOVA,'Carburante']; // Da classificare = quando l'app non sa, Carburante = serve alla stima dei rifornimenti
 function categorie(){ return (S.categorie && S.categorie.length) ? S.categorie : CATEGORIE_BASE; }
 const CAT_KEYWORDS = {
+  'Prelievi contanti':['prelievo contanti','prelievo atm','prelevamento'],
   'Carburante':[' eni ','q8','tamoil','esso',' ip ',' api ','carbur','benzin','distributore','agip','total','repsol','petrol','fuel','energas','enilive','metano',' gpl '],
   'Spesa':['supermerc','conad','coop','esselunga','lidl','eurospin','carrefour','gala','pam ','md ','despar','iper','tigre','todis','penny','aldi','famila','sigma','crai','a&o','simply','alimentari','macelleria','panific','forno','frutta','ortofrutta','market','discount','spesa'],
   'Bar e caffè':['bar ','caff','pasticc','gelat','dolce','cornett','bistrot','pub ','birreria','enoteca','tea room','starbucks','autogrill'],
@@ -1010,7 +1011,8 @@ function analizzaNotifica(titolo, testo, fonteHint){
   if(/inserisci il codice|digita il codice|codice (di )?(sicurezza|conferma|otp)|\botp\b|saldo disponibile|abbiamo disattivato|bloccat/.test(tl)) return {azione:'ignora', motivo:'codice o avviso non di spesa'};
   const importo = estraiImporto(t);
   // prelievo al bancomat: i contanti si registrano quando li spendi (altrimenti verrebbero contati due volte)
-  if(/\batm\b|prelievo|prelevamento/.test(tl)) return {azione:'ignora', motivo:'prelievo contanti: registra le spese in contanti quando le fai'};
+  // il prelievo conta come spesa (poi i contanti si spendono senza segnarli)
+  if(/\batm\b|prelievo|prelevamento/.test(tl)) return (importo===null || isNaN(importo)) ? {azione:'chiediImporto', desc:'Prelievo contanti', fonte:'banca', prelievo:true} : {azione:'prelievo', importo};
   // ricarica della prepagata (o di un altro conto collegato alla busta)
   const bustaNum = (S.conti||[]).filter(c=>c.busta).some(c=>numeriConto(c).some(n=>n.length>=3 && t.replace(/\s/g,'').includes(n)));
   if(/ricaric/.test(tl) && (/prepagat/.test(tl) || bustaNum)){
@@ -1100,8 +1102,10 @@ function eseguiNotifica(titolo, testo, fonteHint, forza){
     const parole = (r.desc||'').toLowerCase().split(/[^a-zà-ù0-9]+/).filter(w=>w.length>=4);
     const gia = S.movimenti.find(m=>m.fonte!=='banca' && m.fonte!=='bonifico' && Math.abs(m.ts-ora) < 3*3600000 && parole.some(w=>(m.desc||'').toLowerCase().includes(w)));
     if(gia){ r = {azione:'ignora', motivo:'già registrata da '+(gia.fonte||'Wallet')+' ('+fmt(gia.importo)+')'}; toast('✓ '+(gia.desc||'Pagamento')+' già registrato ('+fmt(gia.importo)+')'); }
+    else if(r.prelievo) chiediImporto('Prelievo contanti', 'banca');
     else chiediImporto(r.desc, r.fonte);
   }
+  else if(r.azione==='prelievo') registraPrelievo(r.importo);
   else if(r.azione==='chiediRicarica') ricaricaBusta();
   else if(r.azione==='ricarica'){ const b = busta(), cb = contiBusta();
     if(saldoBustaTot()===null && cb.length) cb.forEach(c=>{ if(b.saldi[c.id]===undefined) b.saldi[c.id]=0; });
@@ -1479,7 +1483,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '12 dicembre 2026';
+const VERSIONE_PAGINA = '15 dicembre 2026';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -2158,6 +2162,11 @@ function openStipendio(importo){
     <p class="muted" style="margin-top:14px">Periodo attuale iniziato il ${parseDate(S.periodo.inizio).toLocaleDateString('it-IT')} (${fmt(S.periodo.stipendio)}).</p>`);
 }
 function chiediStipendio(importo){ openStipendio(importo); }
+function registraPrelievo(importo){
+  if(S.categorie && S.categorie.length && !S.categorie.includes('Prelievi contanti')){ const i = S.categorie.indexOf('Altro'); S.categorie.splice(i<0?S.categorie.length:i, 0, 'Prelievi contanti'); }
+  aggiungiMovimento({importo, fonte:'banca', desc:'Prelievo contanti', cat:'Prelievi contanti', forza:true});
+  toast('🏧 Prelievo '+fmt(importo)+' contato come spesa: i contanti poi non segnarli');
+}
 function chiediImporto(desc, fonte){
   openSheet(`<h3>💳 Pagamento con carta</h3>
     <p class="muted">${esc(desc||'Negozio sconosciuto')}<br>La banca non comunica l'importo: quanto hai speso?</p>
