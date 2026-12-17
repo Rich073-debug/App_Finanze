@@ -19,7 +19,8 @@ final class Fonti {
             + "\"wallet\":[\"com.google.android.apps.walletnfcrel\"],"
             + "\"banca\":[\"it.phoenixspa\"],"
             + "\"paypal\":[\"com.paypal.android.p2pmobile\"],"
-            + "\"sms\":[\"com.google.android.apps.messaging\",\"com.android.mms\",\"com.samsung.android.messaging\"]"
+            + "\"sms\":[\"com.google.android.apps.messaging\",\"com.android.mms\",\"com.samsung.android.messaging\"],"
+            + "\"email\":[\"com.microsoft.office.outlook\"]"
             + "}";
     static final String PAROLE_SMS = "[\"inbank\"]";
 
@@ -59,6 +60,18 @@ final class Fonti {
         } catch (Exception ignored) {
         }
         return null;
+    }
+
+    /** Delle email serve solo l'avviso della banca per la ricarica della prepagata: il resto non va in coda. */
+    static boolean emailUtile(String testo) {
+        String t = testo.toLowerCase(Locale.ROOT);
+        return t.contains("inbank") && t.contains("ricaricat");
+    }
+
+    /** Un pagamento ha sempre una cifra: le notifiche senza numeri (pubblicità, "carta aggiunta"...) si scartano. */
+    static boolean haNumeri(String testo) {
+        for (int i = 0; i < testo.length(); i++) if (Character.isDigit(testo.charAt(i))) return true;
+        return false;
     }
 
     /** Gli SMS si leggono solo se vengono dalla banca (es. mittente "Inbank"). */

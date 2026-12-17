@@ -71,6 +71,8 @@ public class AscoltaNotifiche extends NotificationListenerService {
             String corpo = lungo.length() > breve.length() ? lungo : breve;
             if (titolo.isEmpty() && corpo.isEmpty()) return false;
             if ("sms".equals(fonte) && !Fonti.smsDellaBanca(c, titolo + " " + corpo)) return false;
+            if ("email".equals(fonte) && !Fonti.emailUtile(titolo + " " + corpo)) return false;
+            if (("wallet".equals(fonte) || "paypal".equals(fonte)) && !Fonti.haNumeri(titolo + " " + corpo)) return false;
             String chiave = sbn.getKey() + "@" + sbn.getPostTime();
             return Coda.aggiungi(c, fonte, titolo, corpo, sbn.getPostTime(), chiave);
         } catch (Exception e) {
