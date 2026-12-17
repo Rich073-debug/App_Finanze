@@ -121,7 +121,7 @@ body.w-edit .w-pers{display:none}
 
 <header>
   <div><h1 id="hTitle">Oggi</h1><small id="hSub"></small></div>
-  <button class="btn small sec" id="btnStip" onclick="openStipendio()">💶 Stipendio</button>
+  <div style="display:flex;gap:8px;align-items:center"><button class="btn small sec" id="btnPriv" onclick="togglePrivacy()" aria-label="Nascondi gli importi">👁</button><button class="btn small sec" id="btnStip" onclick="openStipendio()">💶 Stipendio</button></div>
 </header>
 
 <main>
@@ -156,6 +156,9 @@ body.w-edit .w-pers{display:none}
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><div class="v" id="sRisVal">—</div><div class="k" id="sRisTot"></div></div>
       <div class="bar" style="margin:8px 0 4px;height:6px"><div id="sRisBar" style="width:0%;background:var(--accent)"></div></div>
       <div class="k" id="sRisDett"></div>
+    </div>
+    <div class="stat" style="margin-top:10px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px" onclick="infoRisparmio()">
+      <div><div class="k">Stai risparmiando</div><div class="k" id="sTassoDett"></div></div><div class="v" id="sTasso">—</div>
     </div>
   </div>
 
@@ -216,6 +219,11 @@ body.w-edit .w-pers{display:none}
 
 <!-- ============ FISSE ============ -->
 <section class="view" id="v-fisse">
+  <div class="card" id="cardRicorrenti" style="display:none">
+    <h2>Spese che si ripetono</h2>
+    <p class="muted" style="margin-top:0">Le ho trovate tra i tuoi movimenti: se sono abbonamenti o bollette, aggiungile alle fisse.</p>
+    <div id="ricBody"></div>
+  </div>
   <div class="card">
     <h2>Spese fisse mensili</h2>
     <div id="fisseList"></div>
@@ -290,6 +298,7 @@ body.w-edit .w-pers{display:none}
       <button class="btn sec" onclick="esternoFino=Date.now()+300000;document.getElementById('fImport').click()">⬆️ Importa</button>
     </div>
     <input type="file" id="fImport" accept="application/json" style="display:none" onchange="importa(this)">
+    <input type="file" id="fEstratto" style="display:none" onchange="leggiEstratto(this)">
   </div>
   <div class="card">
     <div class="row ic" onclick="vai('diag')" style="cursor:pointer"><div class="ico">🛠</div><div class="grow"><div class="t">Diagnostica e automazioni</div><div class="s">Lettura notifiche, prove, registro</div></div><div class="amt">›</div></div>
@@ -464,8 +473,10 @@ function parseDate(s){ const [y,m,d]=s.split('-').map(Number); return new Date(y
 function isoDate(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
 function dayStart(ts){ const d=new Date(ts); d.setHours(0,0,0,0); return d; }
 function daysBetween(a,b){ return Math.round((dayStart(b)-dayStart(a))/DAY); }
-const fmt = n => new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n||0);
-const fmt0 = n => new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n||0);
+let NOPRIV = false; // true mentre si crea un report: lì gli importi servono sempre
+function privato(){ try{ return !!(S && S.privacy && !NOPRIV); }catch(e){ return false; } }
+const fmt = n => privato() ? '•••\u00a0€' : new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n||0);
+const fmt0 = n => privato() ? '•••\u00a0€' : new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n||0);
 const fDate = d => d.toLocaleDateString('it-IT',{day:'numeric',month:'short'});
 const fDateLong = d => d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
 const fTime = ts => new Date(ts).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
@@ -865,7 +876,7 @@ function aggiungiMovimento({importo, fonte='contanti', desc='', cat=null, tipo=n
   const c = calcola();
   if(tipo==='var'){ const cand = scadenzaCandidata(m); if(cand){ if(bloccato) dopoSblocco(()=>chiediSeScadenza(m.id, cand.id)); else chiediSeScadenza(m.id, cand.id); return m; } }
   if(bloccato) toast('✓ Spesa registrata');
-  else if(tipo==='var') toast(`✓ ${fmt(importo)} — oggi ti restano ${fmt(c.residuoOggi)}`, 'Annulla', ()=>eliminaMovimento(m.id));
+  else if(tipo==='var') toast(`✓ ${fmt(importo)} — oggi ti restano ${fmt(c.residuoOggi)}${avvisoTetto(m.cat)}`, 'Annulla', ()=>eliminaMovimento(m.id));
   else toast(tipo==='giro' ? `✓ ${fmt(importo)} spostati tra i tuoi conti (non toccano il budget)` : `✓ ${fmt(importo)} registrata come spesa ${tipo==='fissa'?'fissa':'annuale'} (non tocca il budget giornaliero)`, 'Annulla', ()=>eliminaMovimento(m.id));
   return m;
 }
@@ -1327,6 +1338,7 @@ function creaReport(p){
     riga('Disponibile per le spese', disponibile, prec?.disponibile, EURB),
     riga('Speso (spese di tutti i giorni)', speso, spesoPrec, EURB, p.corrente?0:1),
     riga(p.corrente ? 'Resta da spendere' : (disponibile-speso>=0 ? 'Avanzo' : 'Sforamento'), disponibile - speso, prec ? (prec.disponibile??0) - spesoPrec : null, EURB, p.corrente?0:-1),
+    ['Risparmio (% delle entrate)', PERC(tassoRisparmio(p, p.corrente ? calcola().proiezione : disponibile - speso).perc/100)],
     riga('Spesa media al giorno', speso/giorniFatti, prec ? spesoPrec / (prec.giorniTot || Math.max(1, daysBetween(parseDate(prec.inizio), parseDate(prec.fine))+1)) : null, EUR, 1),
     [],
     [H('Indicatore'), H('Valore')],
@@ -1412,6 +1424,7 @@ function testoPerIA(p){
     `CICLO: dal ${parseDate(p.inizio).toLocaleDateString('it-IT')} al ${parseDate(p.fine).toLocaleDateString('it-IT')}${p.corrente?` (in corso, dati fino a oggi: ${giorni} giorni)`:''}`,
     `Stipendio ${e(p.stipendio||0)} · entrate extra ${e(p.entrate||0)} · spese fisse ${e(p.fisse||0)} · accantonamenti per scadenze ${e(p.quote||0)} · risparmio da spostare ${e(p.risparmio||0)}`,
     `Disponibile per le spese di tutti i giorni: ${e(p.disponibile||0)} · speso: ${e(speso)} (${varie.length} acquisti) · ${p.corrente?'resta':'avanzo'}: ${e((p.disponibile||0)-speso)}`,
+    `Risparmio del ciclo (bonifici verso i miei conti + avanzo): ${(()=>{ const t = tassoRisparmio(p, p.corrente ? calcola().proiezione : (p.disponibile||0)-speso); return Math.round(t.perc)+'% delle entrate, '+e(t.euro)+(p.corrente?' (previsto)':''); })()}`,
     prec ? `Ciclo precedente (${parseDate(prec.inizio).toLocaleDateString('it-IT')} → ${parseDate(prec.fine).toLocaleDateString('it-IT')}): disponibile ${e(prec.disponibile||0)}, speso ${e(movimentiCiclo(prec).filter(m=>m.tipo==='var').reduce((t,m)=>t+m.importo,0))}` : 'Nessun ciclo precedente disponibile.',
     '',
     'SPESE PER CATEGORIA (questo ciclo | ciclo prima):',
@@ -1425,13 +1438,15 @@ function testoPerIA(p){
     'CONSIGLI GIÀ CALCOLATI DALL\'APP:',
     ...consigliCiclo(p, prec).map(x=>'- '+x),
     '',
+    'TETTI PER CATEGORIA CHE MI SONO DATO: ' + (Object.entries(S.tetti||{}).map(([k,v])=>`${k} ${e(v)}`).join('; ') || 'nessuno'),
+    '',
     'Nel file Excel allegato (se presente) trovi anche il dettaglio giorno per giorno, i negozi e tutti i movimenti.'
   ];
   return righe.join('\n');
 }
 function copiaPerIA(inizio){
   const p = cicliReport().find(x=>x.inizio===inizio); if(!p) return;
-  const t = testoPerIA(p);
+  const t = senzaPrivacy(()=>testoPerIA(p));
   const ta = document.createElement('textarea'); ta.value = t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select();
   let ok = false; try{ ok = document.execCommand('copy'); }catch(e){}
   ta.remove();
@@ -1444,7 +1459,7 @@ function aBase64(u8){ let s=''; for(let i=0;i<u8.length;i+=0x8000) s += String.f
 async function scaricaReport(inizio, condividi){
   const p = cicliReport().find(x=>x.inizio===inizio); if(!p) return;
   let dati;
-  try{ dati = creaReport(p); }catch(e){ toast('⚠️ Non sono riuscito a creare il report: '+e.message); return; }
+  try{ dati = senzaPrivacy(()=>creaReport(p)); }catch(e){ toast('⚠️ Non sono riuscito a creare il report: '+e.message); return; }
   const nome = nomeReport(p);
   if(APP){
     if(typeof APP.salvaBase64!=='function'){ toast('Aggiorna l\'app per scaricare i report'); return; }
@@ -1465,13 +1480,15 @@ function apriReport(inizio){
     <p class="muted">${p.corrente?'Ciclo in corso: i dati arrivano fino a oggi.':'Ciclo chiuso.'} Speso ${fmt(speso)} su ${fmt(p.disponibile||0)} disponibili.</p>
     <p class="muted">Dentro: riepilogo, categorie, giorno per giorno, negozi e spese più alte, tutti i movimenti${(p.scadenze||[]).length?', scadenze':''}.</p>
     ${(()=>{ const cicli = cicliReport(), i = cicli.findIndex(x=>x.inizio===p.inizio), co = consigliCiclo(p, cicli[i+1]||null); return co.length ? `<div style="margin:8px 0"><b>💡 Consigli</b>${co.map(x=>`<div class="s muted" style="margin-top:6px">• ${esc(x)}</div>`).join('')}</div>` : ''; })()}
-    <button class="btn" style="width:100%;margin-top:6px" onclick="scaricaReport('${p.inizio}')">⬇️ Scarica Excel</button>
+    <button class="btn" style="width:100%;margin-top:6px" onclick="riepilogoCiclo('${p.inizio}')">📈 Riepilogo con grafici</button>
+    <button class="btn sec" style="width:100%;margin-top:8px" onclick="scaricaReport('${p.inizio}')">⬇️ Scarica Excel</button>
     <button class="btn sec" style="width:100%;margin-top:8px" onclick="copiaPerIA('${p.inizio}')">📋 Copia per l'IA</button>
     <button class="btn sec" style="width:100%;margin-top:8px" onclick="scaricaReport('${p.inizio}', true)">📤 Condividi</button>`);
 }
 function renderReport(){
   const el = document.getElementById('reportList'); if(!el) return;
-  el.innerHTML = cicliReport().map(p=>{
+  const anni = anniRiepilogo(), m = new Date().getMonth();
+  el.innerHTML = anni.filter(a=>a<new Date().getFullYear() || m>=10).map(a=>`<div class="row ic" onclick="riepilogoAnno(${a})" style="cursor:pointer"><div class="ico">🗓️</div><div class="grow"><div class="t">Il tuo ${a}</div><div class="s">Riepilogo dell'anno con i grafici</div></div><div class="amt">›</div></div>`).join('') + cicliReport().map(p=>{
     const speso = round2(movimentiCiclo(p).filter(m=>m.tipo==='var').reduce((t,m)=>t+m.importo,0));
     const resto = round2((p.disponibile||0) - speso);
     return `<div class="row ic" onclick="apriReport('${p.inizio}')" style="cursor:pointer"><div class="ico">📊</div><div class="grow"><div class="t">${fDM(parseDate(p.inizio))} → ${fDM(parseDate(p.fine))}${p.corrente?' <span class="tag">in corso</span>':''}</div><div class="s">Speso ${fmt0(speso)} · ${p.corrente?'restano':(resto>=0?'avanzo':'sforamento')} ${fmt0(Math.abs(resto))}</div></div><div class="amt">›</div></div>`;
@@ -1483,7 +1500,7 @@ function renderReport(){
    qui le registriamo una alla volta (se serve una domanda, aspettiamo la risposta)
    ===================================================================== */
 const APP = window.FinanzeAndroid || null;
-const VERSIONE_PAGINA = '15 dicembre 2026';
+const VERSIONE_PAGINA = '17 dicembre 2026';
 var ORA_NOTIFICA = 0;
 let esternoFino = 0; // finché sei in una schermata aperta dall'app (voce, file, condividi) non si blocca
 function nuoveNotifiche(){ if(APP) dopoSblocco(scaricaCoda); }
@@ -1914,6 +1931,10 @@ function render(){
   document.getElementById('sRisTot').textContent = 'su '+fmt0(risTot);
   document.getElementById('sRisBar').style.width = (risTot? Math.min(100,risVal/risTot*100):0)+'%';
   document.getElementById('sRisDett').textContent = '+ '+fmt(c.quote)+' a fine mese'+(Object.keys(S.periodo.quote||{}).length?' (scelta da te)':'')+' · tocca per cambiare';
+  const tr = tassoAttuale(), st = document.getElementById('sTasso');
+  st.textContent = Math.round(tr.perc)+'%'; st.className = 'v '+(tr.perc>=20?'lime':tr.perc>=10?'':'warn');
+  document.getElementById('sTassoDett').textContent = 'circa '+fmt0(tr.euro)+' di questo ciclo · tocca per i dettagli';
+  document.getElementById('btnPriv').textContent = S.privacy ? '🙈' : '👁';
   const pr = document.getElementById('sProiez');
   pr.textContent = (c.proiezione>=0?'+':'')+fmt0(c.proiezione);
   pr.className = 'v ' + (c.proiezione>=0?'lime':'bad');
@@ -1931,7 +1952,8 @@ function render(){
      ${daSpostareOra()>0 ? `<div class="row"><div class="grow"><div class="t">Da spostare</div><div class="s">Bonifici non ancora fatti</div></div><div class="amt warn">${fmt(daSpostareOra())}</div></div>` : ''}
      <div class="row" onclick="editRiservaConto()" style="cursor:pointer"><div class="grow"><div class="t">Risparmi sul conto</div><div class="s">Avanzi dei mesi passati · tocca per cambiare</div></div><div class="amt">${fmt(riservaConto())}</div></div>
      <div class="totale" onclick="allineaSaldo()" style="cursor:pointer"><div><b>Sul conto ora</b><div class="s muted" style="font-size:12.5px">${S.periodo.saldo ? 'Controllato il '+fDM(new Date(S.periodo.saldo.ts)) : 'Confrontalo con la banca'}</div></div><div class="v ok">${nasc ? MASCHERA : fmt(saldoPrevisto())}</div></div>
-     <div class="grid2" style="margin-top:10px"><button class="btn sec" onclick="allineaSaldo()">⚖️ Allinea</button><button class="btn sec" onclick="sistemaInizio()">🧹 Sistema mese</button></div>`;
+     <div class="grid2" style="margin-top:10px"><button class="btn sec" onclick="allineaSaldo()">⚖️ Allinea</button><button class="btn sec" onclick="sistemaInizio()">🧹 Sistema mese</button></div>
+     <button class="btn sec" style="width:100%;margin-top:10px" onclick="sceltaEstratto()">📥 Confronta con l'estratto conto</button>`;
 
   // prossime scadenze (le 3 più vicine) e carburante
   let prev = '';
@@ -1957,6 +1979,7 @@ function render(){
   renderReport();
   renderClassifica();
   renderFondo();
+  renderRicorrenti();
 
   // ---- MOVIMENTI
   let lista = [...S.movimenti].sort((a,b)=>b.ts-a.ts);
@@ -1966,8 +1989,11 @@ function render(){
   lista.filter(m=>m.tipo==='var').forEach(m=>perCat[m.cat]=(perCat[m.cat]||0)+m.importo);
   const totVar = Object.values(perCat).reduce((s,x)=>s+x,0);
   if(filtroCat) lista = lista.filter(m=>m.tipo==='var' && (m.cat||CAT_NUOVA)===filtroCat);
-  document.getElementById('movRiepilogo').innerHTML = `<div class="card-h"><h2>Spese per categoria</h2>${filtroCat?`<button class="link" onclick="filtroCat=null;render()">Mostra tutte ✕</button>`:''}</div><p class="muted" style="margin:0 0 4px;font-size:13px">Tocca una categoria per vedere le singole spese.</p>` + (totVar ? Object.entries(perCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>
-    `<div style="margin:8px 0;cursor:pointer;${filtroCat&&filtroCat!==k?'opacity:.45':''}" onclick="filtroCat = filtroCat===this.dataset.c ? null : this.dataset.c; render(); document.getElementById('movList').scrollIntoView({behavior:'smooth'})" data-c="${esc(k)}"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(k)} <span class="muted">· ${listaTutta.filter(m=>m.tipo==='var'&&m.cat===k).length}</span></span><b>${fmt(v)}</b></div><div class="bar" style="margin:5px 0 0;height:6px"><div style="width:${v/totVar*100}%"></div></div></div>`).join('') : '<div class="empty">Ancora nessuna spesa</div>');
+  const tetti = filtroMov==='periodo' ? (S.tetti||{}) : {};
+  Object.keys(tetti).forEach(k=>{ if(!(k in perCat) && categorie().includes(k)) perCat[k] = 0; });
+  document.getElementById('movRiepilogo').innerHTML = `<div class="card-h"><h2>Spese per categoria</h2>${filtroCat?`<button class="link" onclick="filtroCat=null;render()">Mostra tutte ✕</button>`:`<button class="link" onclick="editTetti()">🎯 Tetti</button>`}</div><p class="muted" style="margin:0 0 4px;font-size:13px">Tocca una categoria per vedere le singole spese.${Object.keys(tetti).length?' La barra si riempie fino al tetto che hai scelto.':''}</p>` + (Object.keys(perCat).length ? Object.entries(perCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>{
+    const lim = tetti[k], pc = lim ? v/lim*100 : (totVar ? v/totVar*100 : 0), col = lim ? (pc>100?'var(--bad)':pc>=80?'var(--warn)':'var(--lime)') : '';
+    return `<div style="margin:8px 0;cursor:pointer;${filtroCat&&filtroCat!==k?'opacity:.45':''}" onclick="filtroCat = filtroCat===this.dataset.c ? null : this.dataset.c; render(); document.getElementById('movList').scrollIntoView({behavior:'smooth'})" data-c="${esc(k)}"><div style="display:flex;justify-content:space-between;font-size:14px;gap:8px"><span>${esc(k)} <span class="muted">· ${listaTutta.filter(m=>m.tipo==='var'&&m.cat===k).length}</span></span><span><b>${fmt(v)}</b>${lim?` <span class="muted">/ ${fmt0(lim)}</span>`:''}</span></div><div class="bar" style="margin:5px 0 0;height:6px"><div style="width:${Math.min(100,pc)}%${col?';background:'+col:''}"></div></div>${lim && pc>100 ? `<div class="s bad" style="font-size:12px;margin-top:3px">Oltre il tetto di ${fmt0(v-lim)}</div>` : ''}</div>`; }).join('') : '<div class="empty">Ancora nessuna spesa</div>');
   // entrate (stipendio a inizio ciclo ed entrate extra) mostrate in verde tra i movimenti
   const periodiNoti = [{inizio:S.periodo.inizio, stipendio:S.periodo.stipendio||c.stip}, ...(filtroMov==='periodo' ? [] : (S.storicoPeriodi||[]))];
   const entrateLista = filtroCat ? [] : [
@@ -2023,6 +2049,430 @@ function render(){
   document.getElementById('lnkNotif').textContent = base+'#fonte=wallet&titolo=[titolo]&notifica=[testo]';
   document.getElementById('lnkAdd').textContent = base+'#add=3.50&fonte=contanti';
   document.getElementById('lnkVoce').textContent = base+'#voce=[testo dettato]';
+}
+
+/* =====================================================================
+   PRIVACY: un tocco su 👁 nasconde tutti gli importi (per gli screenshot)
+   ===================================================================== */
+function togglePrivacy(){
+  S.privacy = !S.privacy; save(); render();
+  toast(S.privacy ? '🙈 Importi nascosti: tocca 🙈 in alto per rivederli' : '👁 Importi di nuovo visibili');
+}
+function senzaPrivacy(fn){ const prima = NOPRIV; NOPRIV = true; try{ return fn(); } finally{ NOPRIV = prima; } }
+
+/* =====================================================================
+   PERCENTUALE DI RISPARMIO
+   risparmi = bonifici verso i tuoi conti (PAC, libretto…) + risparmio da spostare + avanzo del ciclo
+   (l'avanzo portato dal mese prima non conta due volte; le quote per le scadenze non sono risparmio: sono spese future)
+   ===================================================================== */
+function avanzoPortato(inizio){ return (S.entrate||[]).filter(e=>e.data===inizio && /avanzo del periodo precedente/i.test(e.nota||'')).reduce((t,e)=>t+(+e.importo||0),0); }
+function versoRisparmi(){ return S.fisse.filter(f=>f.attiva && f.conto && !S.conti.find(k=>k.id===f.conto && k.busta)).reduce((t,f)=>t+f.importo,0); }
+function tassoRisparmio(p, resto){
+  const portato = avanzoPortato(p.inizio);
+  const entrate = (p.stipendio||0) + (p.entrate||0) - portato;
+  const euro = round2(versoRisparmi() + (p.risparmio||0) + resto - portato);
+  return {euro, perc: entrate>0 ? euro/entrate*100 : 0, entrate};
+}
+function tassoAttuale(){ const c = calcola(); return tassoRisparmio({inizio:S.periodo.inizio, stipendio:c.stip, entrate:c.entrate, risparmio:c.risparmio}, c.proiezione); }
+function infoRisparmio(){
+  const c = calcola(), t = tassoAttuale(), portato = avanzoPortato(S.periodo.inizio);
+  openSheet(`<h3>🐖 Quanto stai risparmiando</h3>
+    <p class="muted">È la parte delle entrate di questo ciclo che non spendi. Si aggiorna ogni giorno con il tuo ritmo di spesa.</p>
+    <div class="row"><div class="grow"><div class="t">Entrate del ciclo</div><div class="s">Stipendio ed entrate extra${portato?' (senza l\'avanzo portato dal mese prima)':''}</div></div><div class="amt">${fmt(t.entrate)}</div></div>
+    ${versoRisparmi()>0?`<div class="row"><div class="grow"><div class="t">Bonifici verso i tuoi conti</div><div class="s">${S.fisse.filter(f=>f.attiva&&f.conto).map(f=>esc(f.nome)).join(', ')}</div></div><div class="amt">${fmt(versoRisparmi())}</div></div>`:''}
+    ${c.risparmio>0?`<div class="row"><div class="grow"><div class="t">Risparmio da spostare</div></div><div class="amt">${fmt(c.risparmio)}</div></div>`:''}
+    <div class="row"><div class="grow"><div class="t">Avanzo previsto del budget</div><div class="s">Se continui a spendere come finora</div></div><div class="amt">${fmt(c.proiezione - portato)}</div></div>
+    <div class="totale"><b>Risparmio previsto</b><div class="v ${t.perc>=20?'lime':t.perc>=10?'':'warn'}">${Math.round(t.perc)}% · ${fmt(t.euro)}</div></div>
+    <p class="muted" style="margin-top:12px">Le quote per le scadenze (bollo, assicurazione…) non contano: sono soldi che spenderai. Come riferimento, il 20% delle entrate è un buon obiettivo; sotto il 10% conviene capire dove limare.</p>
+    <button class="btn sec" style="width:100%;margin-top:8px" onclick="closeSheet()">Chiudi</button>`);
+}
+
+/* =====================================================================
+   TETTI PER CATEGORIA: un massimo per ciclo, con la barra che si riempie
+   ===================================================================== */
+function spesoCategoria(cat){ return S.movimenti.filter(m=>m.tipo==='var' && inPeriodo(m.ts) && (m.cat||CAT_NUOVA)===cat).reduce((t,m)=>t+m.importo,0); }
+function mediaCategoria(cat){
+  const st = (S.storicoPeriodi||[]).slice(-3); if(!st.length) return 0;
+  return st.reduce((t,p)=>t+(categorieCiclo(p)[cat]?.tot||0),0)/st.length;
+}
+function editTetti(){
+  const t = S.tetti||{};
+  openSheet(`<h3>🎯 Tetti per categoria</h3>
+    <p class="muted">Un massimo da spendere in ogni ciclo, solo per le categorie che vuoi tenere d'occhio. Il budget di tutti i giorni non cambia: è un controllo in più. Lascia vuoto per nessun tetto.</p>
+    ${categorie().filter(k=>k!==CAT_NUOVA).map(k=>{ const med = mediaCategoria(k), sp = spesoCategoria(k);
+      return `<div style="display:flex;align-items:center;gap:10px;margin-top:10px"><div style="flex:1;min-width:0"><div class="t" style="font-weight:600">${esc(k)}</div><div class="s muted" style="font-size:12.5px">Finora ${fmt0(sp)}${med?' · media cicli passati '+fmt0(med):''}</div></div><input style="width:100px" type="text" inputmode="decimal" data-tetto="${esc(k)}" value="${t[k]?String(t[k]).replace('.',','):''}" placeholder="—"></div>`; }).join('')}
+    <div class="grid2" style="margin-top:16px"><button class="btn sec" onclick="closeSheet()">Annulla</button><button class="btn" onclick="salvaTetti()">Salva</button></div>`);
+}
+function salvaTetti(){
+  const t = {};
+  document.querySelectorAll('[data-tetto]').forEach(i=>{ const v = numeroIt(i.value.replace('€','')); if(!isNaN(v) && v>0) t[i.dataset.tetto] = round2(v); });
+  S.tetti = t; save(); closeSheet(); render(); toast(Object.keys(t).length ? '🎯 Tetti salvati' : 'Nessun tetto impostato');
+}
+// testo da aggiungere al messaggio dopo una spesa, se la categoria si avvicina al tetto
+function avvisoTetto(cat){
+  const lim = (S.tetti||{})[cat]; if(!lim) return '';
+  const sp = spesoCategoria(cat), p = sp/lim*100;
+  if(p>100) return ` · ⚠️ ${cat} oltre il tetto (${fmt0(sp)} su ${fmt0(lim)})`;
+  if(p>=80) return ` · ${cat} all'${Math.round(p)}% del tetto`;
+  return '';
+}
+
+/* =====================================================================
+   SPESE CHE SI RIPETONO: trovate da sole tra i movimenti
+   ===================================================================== */
+function trovaRicorrenti(){
+  const gruppi = {}, no = S.ricorrentiNo||{};
+  S.movimenti.filter(m=>m.tipo==='var' && m.desc).forEach(m=>{ const k = chiaveNegozio(m.desc); if(!k || k==='senza nome' || k.length<3) return; (gruppi[k] = gruppi[k]||[]).push(m); });
+  const out = [];
+  for(const [k, arr] of Object.entries(gruppi)){
+    if(no[k] || arr.length<2) continue;
+    arr.sort((a,b)=>a.ts-b.ts);
+    const ultimo = arr[arr.length-1];
+    if(riconosciFissa(ultimo.desc)) continue;
+    // una volta al mese: tra un pagamento e l'altro passano 24–38 giorni (il supermercato della settimana non entra)
+    const gaps = arr.slice(1).map((m,i)=>daysBetween(arr[i].ts, m.ts));
+    if(!gaps.every(g=>g>=24 && g<=38)) continue;
+    const imp = arr.map(m=>m.importo), med = [...imp].sort((a,b)=>a-b)[Math.floor(imp.length/2)];
+    if(!imp.every(v=>Math.abs(v-med) <= Math.max(1, med*0.25))) continue;
+    if(daysBetween(ultimo.ts, Date.now()) > 45) continue;   // sembra finita
+    const prec = imp[imp.length-2], ult = imp[imp.length-1];
+    out.push({k, nome:nomeNegozio(ultimo.desc), importo:ult, prec, n:arr.length, ultimo, giorno:new Date(ultimo.ts).getDate(), aumentato: ult-prec>=0.5 && ult>prec*1.03, cat:ultimo.cat});
+  }
+  return out.sort((a,b)=>b.importo-a.importo);
+}
+// le fisse che si riconoscono nelle notifiche: l'ultimo addebito torna con l'importo previsto? arriva ancora?
+function controlliFisse(){
+  const out = [];
+  S.fisse.filter(f=>f.attiva && f.parole).forEach(f=>{
+    const pag = S.movimenti.filter(m=>m.tipo==='fissa' && m.rif===f.id).sort((a,b)=>b.ts-a.ts);
+    if(!pag.length) return;
+    const u = pag[0];
+    if(Math.abs(u.importo-f.importo)>=0.5 && f.importoVisto!==u.id) out.push({f, tipo:'importo', u});
+    const gg = daysBetween(u.ts, Date.now());
+    if(gg>45 && f.fermaVisto!==u.id) out.push({f, tipo:'ferma', u, gg});
+  });
+  return out;
+}
+function renderRicorrenti(){
+  const el = document.getElementById('cardRicorrenti'); if(!el) return;
+  const ric = trovaRicorrenti(), ctr = controlliFisse();
+  el.style.display = (ric.length || ctr.length) ? '' : 'none';
+  document.getElementById('ricBody').innerHTML =
+    ctr.map(x=> x.tipo==='importo'
+      ? `<div class="row" style="display:block"><div class="t">💡 ${esc(x.f.nome)}: l'ultimo addebito è ${fmt(x.u.importo)}</div><div class="s">Nelle fisse hai ${fmt(x.f.importo)} · ${fDM(new Date(x.u.ts))}</div>
+         <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" onclick="aggiornaFissa('${x.f.id}','${x.u.id}')">Aggiorna a ${fmt(x.u.importo)}</button><button class="btn sec small" onclick="vistoFissa('${x.f.id}','importoVisto','${x.u.id}')">Va bene così</button></div></div>`
+      : `<div class="row" style="display:block"><div class="t">❓ ${esc(x.f.nome)}: nessun addebito da ${x.gg} giorni</div><div class="s">L'ultimo è del ${fDM(new Date(x.u.ts))}. È ancora attiva?</div>
+         <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" onclick="vistoFissa('${x.f.id}','fermaVisto','${x.u.id}')">Sì, è attiva</button><button class="btn sec small" onclick="pausaFissa('${x.f.id}')">Mettila in pausa</button></div></div>`).join('')
+    + ric.map(x=>`<div class="row" style="display:block"><div style="display:flex;justify-content:space-between;gap:10px"><div class="t">🔁 ${esc(x.nome)}</div><div class="amt">${fmt(x.importo)}</div></div>
+      <div class="s">Ogni mese, ${x.n} volte · ultima il ${fDM(new Date(x.ultimo.ts))}${x.aumentato?` · <span class="warn">aumentata da ${fmt(x.prec)}</span>`:''}</div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn small" onclick="aggiungiRicorrente(this.dataset.k)" data-k="${esc(x.k)}">＋ Aggiungi alle fisse</button><button class="btn sec small" onclick="scartaRicorrente(this.dataset.k)" data-k="${esc(x.k)}">No, è un caso</button></div></div>`).join('');
+}
+function aggiungiRicorrente(k){
+  const x = trovaRicorrenti().find(r=>r.k===k); if(!x) return;
+  const f = {id:uid(), nome:x.nome, importo:round2(x.importo), giorno:x.giorno, parole:k, conto:'', attiva:true};
+  S.fisse.push(f);
+  // il pagamento di questo ciclo è già stato contato nel budget: diventa la fissa di questo mese (così non si conta due volte)
+  S.movimenti.filter(m=>m.tipo==='var' && inPeriodo(m.ts) && chiaveNegozio(m.desc)===k).forEach(m=>{ m.tipo='fissa'; m.rif=f.id; S.periodo.pagate=S.periodo.pagate||{}; S.periodo.pagate[f.id]=true; });
+  save(); render(); editFissa(f.id);
+  toast('🔁 Aggiunta alle fisse: controlla nome e giorno');
+}
+function scartaRicorrente(k){ S.ricorrentiNo = S.ricorrentiNo||{}; S.ricorrentiNo[k] = true; save(); render(); toast('Ok, non te la propongo più'); }
+function aggiornaFissa(id, mid){ const f = S.fisse.find(x=>x.id===id), m = S.movimenti.find(x=>x.id===mid); if(!f||!m) return; f.importo = round2(m.importo); f.importoVisto = mid; save(); render(); toast(`${f.nome}: ora ${fmt(f.importo)} al mese`); }
+function vistoFissa(id, campo, mid){ const f = S.fisse.find(x=>x.id===id); if(!f) return; f[campo] = mid; save(); render(); }
+function pausaFissa(id){ const f = S.fisse.find(x=>x.id===id); if(!f) return; f.attiva = false; save(); render(); toast(`${f.nome} in pausa: non pesa più sul budget`); }
+
+/* =====================================================================
+   ESTRATTO CONTO: carichi il file della banca (CSV o Excel), l'app trova le spese che mancano
+   Il file si legge solo qui sul telefono, non va da nessuna parte.
+   ===================================================================== */
+async function apriZip(buf){
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let e = -1;
+  for(let i=u8.length-22; i>=Math.max(0, u8.length-70000); i--) if(dv.getUint32(i,true)===0x06054b50){ e=i; break; }
+  if(e<0) throw new Error('il file Excel sembra rovinato');
+  const n = dv.getUint16(e+10,true); let p = dv.getUint32(e+16,true);
+  const files = {}, td = new TextDecoder();
+  for(let i=0;i<n;i++){
+    const metodo = dv.getUint16(p+10,true), csize = dv.getUint32(p+20,true), nl = dv.getUint16(p+28,true), xl = dv.getUint16(p+30,true), cl = dv.getUint16(p+32,true), off = dv.getUint32(p+42,true);
+    files[td.decode(u8.subarray(p+46, p+46+nl))] = {metodo, csize, off};
+    p += 46+nl+xl+cl;
+  }
+  return { nomi:Object.keys(files), leggi: async nome=>{
+    const f = files[nome]; if(!f) return null;
+    const ini = f.off + 30 + dv.getUint16(f.off+26,true) + dv.getUint16(f.off+28,true);
+    const dati = u8.subarray(ini, ini+f.csize);
+    if(f.metodo===0) return td.decode(dati);
+    return await new Response(new Blob([dati]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  }};
+}
+function colonnaN(lettere){ let n=0; for(const ch of lettere.toUpperCase()) n = n*26 + ch.charCodeAt(0)-64; return n-1; }
+async function righeXlsx(buf){
+  const z = await apriZip(buf), dp = new DOMParser();
+  const tutti = (doc, tag) => [...doc.getElementsByTagNameNS('*', tag)];
+  const ss = await z.leggi('xl/sharedStrings.xml');
+  const condivisi = ss ? tutti(dp.parseFromString(ss,'application/xml'), 'si').map(si=>tutti(si,'t').map(t=>t.textContent).join('')) : [];
+  const fogli = z.nomi.filter(f=>/^xl\/worksheets\/sheet\d+\.xml$/.test(f)).sort((a,b)=>parseInt(a.match(/\d+/)[0])-parseInt(b.match(/\d+/)[0]));
+  if(!fogli.length) throw new Error('nel file non trovo nessun foglio');
+  const doc = dp.parseFromString(await z.leggi(fogli[0]), 'application/xml');
+  return tutti(doc,'row').map(r=>{
+    const riga = [];
+    tutti(r,'c').forEach(c=>{
+      const ref = (c.getAttribute('r')||'').replace(/\d+/g,''), col = ref ? colonnaN(ref) : riga.length;
+      const t = c.getAttribute('t'), v = tutti(c,'v')[0]?.textContent;
+      riga[col] = t==='s' ? (condivisi[+v]??'') : t==='inlineStr' ? tutti(c,'t').map(x=>x.textContent).join('') : (t==='str'||t==='b'||t==='e') ? (v??'') : (v===undefined||v==='' ? '' : +v);
+    });
+    return Array.from(riga, x=>x??'');
+  });
+}
+function righeCsv(testo){
+  testo = testo.replace(/^\ufeff/,'');
+  const prova = testo.split(/\r?\n/).slice(0,30).join('\n');
+  const sep = [';','\t',','].map(s=>[s, prova.split(s).length]).sort((a,b)=>b[1]-a[1])[0][0];
+  const righe = []; let riga = [], cella = '', virg = false;
+  for(let i=0;i<testo.length;i++){
+    const ch = testo[i];
+    if(virg){ if(ch==='"'){ if(testo[i+1]==='"'){ cella+='"'; i++; } else virg=false; } else cella+=ch; }
+    else if(ch==='"') virg = true;
+    else if(ch===sep){ riga.push(cella); cella=''; }
+    else if(ch==='\n' || ch==='\r'){ if(ch==='\r' && testo[i+1]==='\n') i++; riga.push(cella); righe.push(riga); riga=[]; cella=''; }
+    else cella += ch;
+  }
+  if(cella || riga.length){ riga.push(cella); righe.push(riga); }
+  return righe;
+}
+function leggiNumero(x){
+  if(typeof x==='number') return x;
+  let s = String(x??'').replace(/[€\s\u00a0]|eur/gi,'').trim(); if(!s) return NaN;
+  let neg = false;
+  if(/^\(.*\)$/.test(s)){ neg = true; s = s.slice(1,-1); }
+  if(/-$/.test(s)){ neg = true; s = s.slice(0,-1); }
+  if(/^[+-]/.test(s)){ neg = neg || s[0]==='-'; s = s.slice(1); }
+  if(s.includes(',')) s = s.replace(/\./g,'').replace(',', '.');
+  else if(/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,'');
+  const v = parseFloat(s);
+  return isNaN(v) || !/^[\d.]+$/.test(s) ? NaN : (neg ? -v : v);
+}
+function leggiData(x){
+  if(x instanceof Date) return x;
+  if(typeof x==='number'){ if(x>20000 && x<80000){ const d = new Date(1899,11,30); d.setDate(d.getDate()+Math.floor(x)); return d; } return null; }
+  const s = String(x??'').trim();
+  let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
+  if(m){ const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; const d = new Date(y, +m[2]-1, +m[1]); return isNaN(d) ? null : d; }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(m) return new Date(+m[1], +m[2]-1, +m[3]);
+  return null;
+}
+// nei pagamenti con carta la banca scrive la data vera dell'acquisto nella descrizione ("DATA-ORA OP. 13-12-2026")
+function dataDaDesc(desc, dBanca){
+  const m = String(desc||'').match(/(\d{2})[\/.\-](\d{2})[\/.\-](\d{2,4})/); if(!m) return null;
+  const d = leggiData(m[0]); if(!d) return null;
+  const diff = daysBetween(d, dBanca);
+  return diff>=0 && diff<=10 ? d : null;
+}
+function pulisciDescBanca(d){
+  let s = String(d||'').replace(/\s+/g,' ').trim();
+  const e = s.match(/\bese(?:r|rc|rcente)?\.?\s+(.{3,})$/i); if(e) s = e[1];
+  s = s.replace(/^(pre-addebito|addebito|pagamento|pag\.)\s*(tramite\s+)?(pos|carta)?\s*(italia|estero)?\s*(maestro|visa|mastercard|debit|bancomat)?\s*/i,'')
+       .replace(/data[- ]?ora\s*op\.?/ig,'').replace(/\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}\b/g,'').replace(/\b\d{1,2}[.:]\d{2}([.:]\d{2})?\b/g,'')
+       .replace(/\bcarta\s*n?\.?\s*\*+\d+/ig,'').replace(/\s+/g,' ').replace(/^[\s\-–·.,]+|[\s\-–·.,]+$/g,'').trim();
+  return (s || 'Spesa dalla banca').slice(0,60);
+}
+function analizzaEstratto(righe){
+  const nz = s => String(s??'').toLowerCase().replace(/\s+/g,' ').trim();
+  for(let i=0; i<Math.min(righe.length, 50); i++){
+    const r = righe[i].map(nz);
+    const trova = re => r.findIndex(x=>x && re.test(x));
+    const data = trova(/^data\b|^date\b|data operazione|data contabile|data valuta/);
+    const imp = trova(/importo|^amount|^ammontare/);
+    const dare = trova(/^dare\b|^uscite|addebit|^debit/);
+    const avere = trova(/^avere\b|^entrate|accredit|^credit/);
+    if(data<0 || (imp<0 && dare<0)) continue;
+    const dOp = trova(/data operazione|data contabile|data registrazione/);
+    const descCols = r.map((x,k)=>x && /descrizione|causale|dettagl|^operazione|movimento|description|beneficiario|esercente|controparte/.test(x) && !/data|importo|saldo/.test(x) ? k : -1).filter(k=>k>=0);
+    const saldo = trova(/^saldo/);
+    const cols = {data: dOp>=0 ? dOp : data, imp, dare, avere, saldo};
+    const mov = []; let saldoFin = null, dataSaldo = null;
+    righe.slice(i+1).forEach((riga, j)=>{
+      const d = leggiData(riga[cols.data]); if(!d) return;
+      let v = cols.imp>=0 ? leggiNumero(riga[cols.imp]) : NaN;
+      if(isNaN(v) || !v){
+        const da = cols.dare>=0 ? leggiNumero(riga[cols.dare]) : NaN, av = cols.avere>=0 ? leggiNumero(riga[cols.avere]) : NaN;
+        if(!isNaN(da) && da) v = -Math.abs(da); else if(!isNaN(av) && av) v = Math.abs(av);
+      }
+      if(isNaN(v) || !v) return;
+      const usate = [cols.data, cols.imp, cols.dare, cols.avere, cols.saldo, data];
+      const testo = descCols.length ? descCols.map(k=>riga[k]).filter(Boolean).join(' ') : riga.filter((x,k)=>typeof x==='string' && !usate.includes(k) && !leggiData(x)).join(' ');
+      mov.push({d, importo:round2(v), desc:String(testo).replace(/\s+/g,' ').trim(), ordine:j});
+      if(cols.saldo>=0){ const s = leggiNumero(riga[cols.saldo]); if(!isNaN(s) && (!dataSaldo || d>dataSaldo)){ saldoFin = s; dataSaldo = d; } }
+    });
+    return {mov, saldo:saldoFin, dataSaldo};
+  }
+  return null;
+}
+function confrontaEstratto(mov){
+  const inizio = parseDate(S.periodo.inizio), usati = new Set(), usateF = new Set(), usatiS = new Set();
+  const pc = pianoConti(calcola());
+  return mov.filter(x=>x.importo<0).map(x=>{
+    const imp = round2(-x.importo), dOp = dataDaDesc(x.desc, x.d) || x.d, t = dOp.getTime();
+    if(dOp < inizio) return {...x, imp, dOp, stato:'prima'};
+    // stessa cifra registrata da NotiPay tra 5 giorni prima e 2 giorni dopo (la banca contabilizza in ritardo)
+    const m = S.movimenti.filter(m=>!usati.has(m.id) && Math.abs(m.importo-imp)<0.01 && m.ts>=t-5*DAY && m.ts<t+3*DAY).sort((a,b)=>Math.abs(a.ts-t)-Math.abs(b.ts-t))[0];
+    if(m){ usati.add(m.id); return {...x, imp, dOp, stato:'ok', m}; }
+    const f = S.fisse.find(f=>f.attiva && !usateF.has(f.id) && Math.abs(f.importo-imp) <= Math.max(0.5, f.importo*0.02));
+    if(f){ usateF.add(f.id); return {...x, imp, dOp, stato:'fissa', f}; }
+    const s = pc.sposta.find(s=>!usatiS.has(s.key) && Math.abs(s.importo-imp)<0.01);
+    if(s){ usatiS.add(s.key); return {...x, imp, dOp, stato:'sposta', s}; }
+    if(/prelievo|prelevamento|\batm\b/i.test(x.desc)) return {...x, imp, dOp, stato:'manca', desc2:'Prelievo contanti', cat:'Prelievi contanti'};
+    const d2 = pulisciDescBanca(x.desc);
+    return {...x, imp, dOp, stato:'manca', desc2:d2, cat:indovinaCategoria(d2)};
+  });
+}
+let ESTRATTO = null;
+function sceltaEstratto(){
+  openSheet(`<h3>📥 Confronta con l'estratto conto</h3>
+    <p class="muted">Scarica i movimenti dall'app della banca (di solito: Movimenti → Esporta, in Excel o CSV) e caricali qui. NotiPay li confronta con quelli che ha già e ti mostra solo le spese che mancano, da aggiungere con un tocco.</p>
+    <p class="muted">🔒 Il file si legge solo qui sul telefono: non viene inviato da nessuna parte.</p>
+    <button class="btn" style="width:100%;margin-top:6px" onclick="esternoFino=Date.now()+300000;document.getElementById('fEstratto').click()">Scegli il file</button>
+    <button class="btn sec" style="width:100%;margin-top:8px" onclick="closeSheet()">Annulla</button>`);
+}
+async function leggiEstratto(inp){
+  const file = inp.files && inp.files[0]; inp.value = ''; if(!file) return;
+  try{
+    const buf = await file.arrayBuffer(), u8 = new Uint8Array(buf);
+    let righe;
+    if(u8[0]===0x50 && u8[1]===0x4b) righe = await righeXlsx(buf);
+    else if(u8[0]===0xD0 && u8[1]===0xCF) throw new Error('è un Excel vecchio formato (.xls): esportalo in CSV o in .xlsx');
+    else { let t = new TextDecoder('utf-8').decode(u8); if(t.includes('\ufffd')) t = new TextDecoder('windows-1252').decode(u8); righe = righeCsv(t); }
+    const an = analizzaEstratto(righe);
+    if(!an || !an.mov.length) throw new Error('non trovo le colonne con data e importo');
+    ESTRATTO = {ris: confrontaEstratto(an.mov), saldo: an.saldo, dataSaldo: an.dataSaldo};
+    mostraEstratto();
+  }catch(e){ openSheet(`<h3>📥 Estratto conto</h3><p>Non sono riuscito a leggere il file: ${esc(e.message||e)}.</p><p class="muted">Prova a esportarlo dalla banca in formato CSV o Excel (.xlsx). Se non va ancora, mandami uno screenshot delle prime righe del file (coprendo IBAN e numeri di carta).</p><button class="btn sec" style="width:100%" onclick="closeSheet()">Chiudi</button>`); }
+}
+function mostraEstratto(){
+  const r = ESTRATTO.ris, manca = r.map((x,i)=>({...x,i})).filter(x=>x.stato==='manca'), ok = r.filter(x=>x.stato==='ok'), fis = r.filter(x=>x.stato==='fissa'||x.stato==='sposta'), prima = r.filter(x=>x.stato==='prima');
+  const riga = x => `<div class="row"><div class="grow"><div class="t">${esc(x.m?.desc || x.f?.nome || (x.s ? nomeConto(x.s.conto) : '') || pulisciDescBanca(x.desc))}</div><div class="s">${fDM(x.dOp)}${x.stato==='fissa'?' · spesa fissa':x.stato==='sposta'?' · bonifico previsto':''}</div></div><div class="amt">−${fmt(x.imp)}</div></div>`;
+  openSheet(`<h3>📥 Estratto conto</h3>
+    <p class="muted">Uscite dal ${fDM(parseDate(S.periodo.inizio))} (inizio del ciclo): <b>${ok.length}</b> già in NotiPay, <b>${fis.length}</b> fisse o bonifici previsti, <b class="${manca.length?'warn':''}">${manca.length} mancanti</b>.${prima.length?` ${prima.length} di cicli precedenti ignorate.`:''}</p>
+    ${manca.length ? `<p style="margin:12px 0 4px"><b>Spese che NotiPay non ha</b> <span class="muted">· togli la spunta a quelle da non aggiungere</span></p>
+      ${manca.map(x=>`<label class="row" style="margin:0;color:var(--text);cursor:pointer"><input type="checkbox" class="estSel" data-i="${x.i}" checked style="width:22px;height:22px;flex-shrink:0"><div class="grow"><div class="t">${esc(x.desc2)}</div><div class="s"><span class="tag">${esc(x.cat)}</span>${fDM(x.dOp)}</div></div><div class="amt">−${fmt(x.imp)}</div></label>`).join('')}
+      <button class="btn" style="width:100%;margin-top:12px" onclick="aggiungiDaEstratto()">＋ Aggiungi le spese selezionate</button>`
+    : `<p style="font-size:17px;margin:14px 0">✅ Tutto a posto: non manca nessuna spesa.</p>`}
+    ${ESTRATTO.saldo!==null && ESTRATTO.saldo!==undefined ? `<div class="totale" style="margin-top:12px"><div><b>Saldo nel file</b><div class="s muted" style="font-size:12.5px">al ${fDM(ESTRATTO.dataSaldo)} · controlla che sia l'ultimo</div></div><div class="v">${fmt(ESTRATTO.saldo)}</div></div>` : ''}
+    ${(ok.length||fis.length) ? `<details style="margin-top:12px"><summary class="muted" style="cursor:pointer">Già presenti (${ok.length+fis.length})</summary>${[...ok,...fis].map(riga).join('')}</details>` : ''}
+    <button class="btn sec" style="width:100%;margin-top:12px" onclick="closeSheet()">Chiudi</button>`);
+}
+function aggiungiDaEstratto(){
+  const sel = [...document.querySelectorAll('.estSel:checked')].map(x=>ESTRATTO.ris[+x.dataset.i]);
+  if(!sel.length){ toast('Nessuna spesa selezionata'); return; }
+  closeSheet();
+  sel.forEach(x=>{
+    const desc = x.desc2, r = x.cat==='Prelievi contanti' ? null : riconosciFissa(desc);
+    const m = {id:uid(), ts:new Date(x.dOp.getFullYear(), x.dOp.getMonth(), x.dOp.getDate(), 12).getTime(), importo:x.imp, fonte:'carta', desc, cat:x.cat, tipo:r?r.tipo:'var', rif:r?r.ref.id:null, daEstratto:true};
+    if(x.cat==='Prelievi contanti' && S.categorie && S.categorie.length && !S.categorie.includes('Prelievi contanti')){ const i = S.categorie.indexOf('Altro'); S.categorie.splice(i<0?S.categorie.length:i, 0, 'Prelievi contanti'); }
+    S.movimenti.push(m);
+    if(r && r.tipo==='fissa'){ S.periodo.pagate = S.periodo.pagate||{}; S.periodo.pagate[r.ref.id] = true; }
+    if(r && r.tipo==='annuale') pagaAnnuale(r.ref.id, m);
+  });
+  save(); render();
+  toast(`✓ ${sel.length} spes${sel.length===1?'a aggiunta':'e aggiunte'} dall'estratto conto`);
+}
+
+/* =====================================================================
+   RIEPILOGO DEL CICLO (e dell'anno) con i grafici, dentro l'app
+   ===================================================================== */
+function colonneSvg(valori, {rif=null, etichette=[], colore='var(--lime)', sopra='var(--warn)', alt=120, clic=null}={}){
+  const n = valori.length || 1, W = 320, top = 8, base = alt-18;
+  const max = Math.max(1, ...valori, rif ? rif*1.15 : 0);
+  const bw = W/n, gap = Math.min(2, bw*0.25);
+  const y = v => base - (v/max)*(base-top);
+  let s = `<svg viewBox="0 0 ${W} ${alt}" style="width:100%;height:auto;display:block" role="img">`;
+  s += `<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="var(--line)" stroke-width="1"/>`;
+  valori.forEach((v,i)=>{
+    const h = Math.max(v>0?2:0, base-y(v)), x = i*bw+gap/2, w = Math.max(1, bw-gap);
+    const col = rif!==null && v>rif ? sopra : colore;
+    s += `<rect x="${x.toFixed(1)}" y="${(base-h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3,w/2).toFixed(1)}" fill="${col}"${clic?` onclick="${clic}(${i})" style="cursor:pointer"`:''}/>`;
+    if(clic) s += `<rect x="${(i*bw).toFixed(1)}" y="${top}" width="${bw.toFixed(1)}" height="${base-top}" fill="transparent" onclick="${clic}(${i})" style="cursor:pointer"/>`;
+  });
+  if(rif!==null) s += `<line x1="0" x2="${W}" y1="${y(rif).toFixed(1)}" y2="${y(rif).toFixed(1)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+  etichette.forEach(([i,t])=>{ const x = Math.min(W-2, Math.max(2, i*bw+bw/2)); s += `<text x="${x}" y="${alt-4}" font-size="10" fill="var(--muted)" text-anchor="${i===0?'start':i>=n-1?'end':'middle'}">${esc(t)}</text>`; });
+  return s + '</svg>';
+}
+function barreCat(lista, totale, prec){
+  return lista.map(([k,v])=>{ const p = totale ? v/totale*100 : 0, vp = prec ? (prec[k]?.tot||0) : null, d = vp===null ? null : v - vp;
+    return `<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>${esc(k)} <span class="muted">· ${Math.round(p)}%</span></span><span><b>${fmt(v)}</b>${d!==null && Math.abs(d)>=1 ? ` <span class="${d>0?'warn':'lime'}" style="font-size:12px">${d>0?'▲':'▼'} ${fmt0(Math.abs(d))}</span>`:''}</span></div><div class="bar" style="margin:5px 0 0;height:6px"><div style="width:${p}%"></div></div></div>`; }).join('');
+}
+let RIEP_GIORNI = [];
+function toccoGiorno(i){ const g = RIEP_GIORNI[i]; if(g) toast(`${g.d.toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long'})}: ${fmt(g.s)}`); }
+function riepilogoCiclo(inizio){
+  const cicli = cicliReport(), idx = cicli.findIndex(x=>x.inizio===inizio), p = cicli[idx]; if(!p) return;
+  const prec = cicli[idx+1] || null;
+  const varie = movimentiCiclo(p).filter(m=>m.tipo==='var'), speso = varie.reduce((t,m)=>t+m.importo,0);
+  const ini = parseDate(p.inizio), fine = parseDate(p.fine), fineDati = parseDate(p.fineDati||p.fine);
+  const giorniTot = p.giorniTot || Math.max(1, daysBetween(ini, fine)+1), giorniFatti = Math.max(1, Math.min(giorniTot, daysBetween(ini, fineDati)+1));
+  const budgetMedio = (p.disponibile||0)/giorniTot;
+  RIEP_GIORNI = Array.from({length:giorniFatti}, (_,i)=>{ const d = new Date(ini.getFullYear(), ini.getMonth(), ini.getDate()+i); return {d, s: varie.filter(m=>dayStart(m.ts).getTime()===d.getTime()).reduce((t,m)=>t+m.importo,0)}; });
+  const resto = p.corrente ? calcola().proiezione : (p.disponibile||0) - speso;
+  const tr = tassoRisparmio(p, resto);
+  const cat = categorieCiclo(p), catP = prec ? categorieCiclo(prec) : null;
+  const catOrd = Object.entries(cat).map(([k,x])=>[k,x.tot]).sort((a,b)=>b[1]-a[1]);
+  const catTop = catOrd.slice(0,7), altre = catOrd.slice(7).reduce((t,x)=>t+x[1],0);
+  if(altre>0) catTop.push(['Altre categorie', altre]);
+  const negozi = {}; varie.forEach(m=>{ const k = nomeNegozio(m.desc); (negozi[k] = negozi[k]||{tot:0,n:0}); negozi[k].tot += m.importo; negozi[k].n++; });
+  const topNeg = Object.entries(negozi).sort((a,b)=>b[1].tot-a[1].tot).slice(0,5);
+  const piuAlta = varie.reduce((a,m)=>m.importo>(a?.importo||0)?m:a, null);
+  const sett = [1,2,3,4,5,6,0].map(w=>{ const gg = RIEP_GIORNI.filter(g=>g.d.getDay()===w); return gg.length ? gg.reduce((t,g)=>t+g.s,0)/gg.length : 0; });
+  const sopra = RIEP_GIORNI.filter(g=>g.s>budgetMedio+0.005).length, zero = RIEP_GIORNI.filter(g=>g.s<0.005).length;
+  const spesoP = prec ? movimentiCiclo(prec).filter(m=>m.tipo==='var').reduce((t,m)=>t+m.importo,0) : null;
+  const co = consigliCiclo(p, prec);
+  openSheet(`<h3>📈 ${p.corrente?'Questo ciclo, finora':'Il ciclo in breve'}</h3>
+    <p class="muted" style="margin-top:0">Dal ${ini.toLocaleDateString('it-IT')} al ${fine.toLocaleDateString('it-IT')}${p.corrente?` · ${giorniFatti} giorni su ${giorniTot}`:''}</p>
+    <div class="grid2" style="margin-top:10px">
+      <div class="stat"><div class="k">Speso</div><div class="v">${fmt0(speso)}</div><div class="k">${spesoP!==null?`${speso>spesoP?'▲':'▼'} ${fmt0(Math.abs(speso-spesoP))} sul ciclo prima`:'su '+fmt0(p.disponibile||0)}</div></div>
+      <div class="stat"><div class="k">${p.corrente?'Avanzo previsto':resto>=0?'Avanzo':'Sforamento'}</div><div class="v ${resto>=0?'lime':'bad'}">${fmt0(resto)}</div><div class="k">${p.corrente?'al ritmo di adesso':'del budget'}</div></div>
+      <div class="stat"><div class="k">Risparmio</div><div class="v ${tr.perc>=20?'lime':tr.perc>=10?'':'warn'}">${Math.round(tr.perc)}%</div><div class="k">${fmt0(tr.euro)} delle entrate</div></div>
+      <div class="stat"><div class="k">Media al giorno</div><div class="v">${fmt0(speso/giorniFatti)}</div><div class="k">budget ${fmt0(budgetMedio)}</div></div>
+    </div>
+    <p style="margin:18px 0 4px"><b>Giorno per giorno</b></p>
+    <p class="muted" style="margin:0 0 6px;font-size:12.5px">Linea tratteggiata = budget medio al giorno · <span class="warn">arancio</span> = giorni sopra il budget (${sopra}) · ${zero} giorni senza spese. Tocca una barra per il dettaglio.</p>
+    ${colonneSvg(RIEP_GIORNI.map(g=>g.s), {rif:budgetMedio, clic:'toccoGiorno', etichette:[[0,fDM(ini)], [giorniFatti-1, fDM(RIEP_GIORNI[giorniFatti-1].d)]]})}
+    <p style="margin:18px 0 0"><b>Dove sono andati i soldi</b>${catP?' <span class="muted" style="font-size:12.5px">· ▲▼ rispetto al ciclo prima</span>':''}</p>
+    ${catTop.length ? barreCat(catTop, speso, catP) : '<div class="empty">Nessuna spesa</div>'}
+    ${topNeg.length ? `<p style="margin:18px 0 4px"><b>Dove spendi di più</b></p>${topNeg.map(([k,x])=>`<div class="row"><div class="grow"><div class="t">${esc(k)}</div><div class="s">${x.n} volt${x.n===1?'a':'e'}</div></div><div class="amt">${fmt(x.tot)}</div></div>`).join('')}` : ''}
+    ${piuAlta ? `<p class="muted" style="margin:8px 0 0">Spesa più alta: <b style="color:var(--text)">${esc(piuAlta.desc||piuAlta.cat)}</b>, ${fmt(piuAlta.importo)} il ${fDM(new Date(piuAlta.ts))}.</p>` : ''}
+    <p style="margin:18px 0 4px"><b>Media per giorno della settimana</b></p>
+    ${colonneSvg(sett, {alt:90, etichette:['lun','mar','mer','gio','ven','sab','dom'].map((t,i)=>[i,t])})}
+    ${co.length ? `<p style="margin:18px 0 4px"><b>💡 Consigli</b></p>${co.map(x=>`<div class="s muted" style="margin-top:6px">• ${esc(x)}</div>`).join('')}` : ''}
+    <div class="grid2" style="margin-top:18px"><button class="btn sec" onclick="apriReport('${p.inizio}')">📊 Report Excel</button><button class="btn sec" onclick="closeSheet()">Chiudi</button></div>`);
+}
+function anniRiepilogo(){ return [...new Set(cicliReport().map(p=>parseDate(p.inizio).getFullYear()))].sort((a,b)=>b-a); }
+function riepilogoAnno(anno){
+  const cicli = cicliReport().filter(p=>parseDate(p.inizio).getFullYear()===anno).reverse();
+  if(!cicli.length) return;
+  const dati = cicli.map(p=>{ const varie = movimentiCiclo(p).filter(m=>m.tipo==='var'), speso = varie.reduce((t,m)=>t+m.importo,0);
+    const resto = p.corrente ? calcola().proiezione : (p.disponibile||0) - speso; return {p, varie, speso, resto, tr:tassoRisparmio(p, resto)}; });
+  const spesoTot = dati.reduce((t,x)=>t+x.speso,0), entrate = dati.reduce((t,x)=>t+x.tr.entrate,0), risp = dati.reduce((t,x)=>t+x.tr.euro,0);
+  const fisse = dati.reduce((t,x)=>t+(x.p.fisse||0),0);
+  const cat = {}; dati.forEach(x=>x.varie.forEach(m=>{ const k = m.cat||CAT_NUOVA; cat[k] = (cat[k]||0) + m.importo; }));
+  const neg = {}; dati.forEach(x=>x.varie.forEach(m=>{ const k = nomeNegozio(m.desc); neg[k] = (neg[k]||0) + 1; }));
+  const negTop = Object.entries(neg).sort((a,b)=>b[1]-a[1])[0];
+  const migliore = dati.filter(x=>!x.p.corrente).sort((a,b)=>b.tr.perc-a.tr.perc)[0];
+  const mesi = d => parseDate(d.p.inizio).toLocaleDateString('it-IT',{month:'short'});
+  openSheet(`<h3>🗓️ Il tuo ${anno}</h3>
+    <p class="muted" style="margin-top:0">${dati.length} cicl${dati.length===1?'o':'i'} di stipendio${dati.some(x=>x.p.corrente)?' (l\'ultimo è ancora in corso)':''}.</p>
+    <div class="grid2" style="margin-top:10px">
+      <div class="stat"><div class="k">Entrate</div><div class="v">${fmt0(entrate)}</div></div>
+      <div class="stat"><div class="k">Spese di tutti i giorni</div><div class="v">${fmt0(spesoTot)}</div></div>
+      <div class="stat"><div class="k">Spese fisse</div><div class="v">${fmt0(fisse)}</div></div>
+      <div class="stat"><div class="k">Risparmiati</div><div class="v ${entrate&&risp/entrate>=0.2?'lime':''}">${fmt0(risp)}</div><div class="k">${entrate?Math.round(risp/entrate*100):0}% delle entrate</div></div>
+    </div>
+    <p style="margin:18px 0 4px"><b>Spese di tutti i giorni, ciclo per ciclo</b></p>
+    ${colonneSvg(dati.map(x=>x.speso), {alt:110, etichette:dati.map((x,i)=>[i, mesi(x)])})}
+    <p style="margin:18px 0 0"><b>Categorie dell'anno</b></p>
+    ${barreCat(Object.entries(cat).sort((a,b)=>b[1]-a[1]).slice(0,8), spesoTot, null)}
+    ${negTop ? `<p class="muted" style="margin:12px 0 0">Il posto dove sei andato più spesso: <b style="color:var(--text)">${esc(negTop[0])}</b> (${negTop[1]} volte).</p>` : ''}
+    ${migliore ? `<p class="muted" style="margin:6px 0 0">Ciclo migliore: quello iniziato il ${fDM(parseDate(migliore.p.inizio))}, con il ${Math.round(migliore.tr.perc)}% risparmiato.</p>` : ''}
+    <button class="btn sec" style="width:100%;margin-top:18px" onclick="closeSheet()">Chiudi</button>`);
 }
 
 /* ---------------- fogli (sheet) ---------------- */
